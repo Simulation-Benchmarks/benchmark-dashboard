@@ -13,7 +13,8 @@ The API caches the published-runs response for five minutes. Refreshing the
 data from the UI bypasses that cache.
 
 The service resolves named graphs through SPARQL for run links and values. It
-does not fetch graph URLs when loading the published-runs grid.
+fetches each graph URL when loading the published-runs grid and excludes runs
+whose graph returns `None`, an empty response, or cannot be fetched.
 
 ## Configuration
 

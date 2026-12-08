@@ -1,16 +1,20 @@
 from __future__ import annotations
 
 import math
+import logging
 import os
 import re
 import tempfile
 import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 from dotenv import load_dotenv
 
@@ -21,6 +25,7 @@ from semantic_benchmark.rohub import build_benchmarks_query, build_published_run
 load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
 
 CACHE_SECONDS = 300
+logger = logging.getLogger(__name__)
 
 _cache: tuple[float, list[dict[str, Any]]] | None = None
 _benchmarks_cache: tuple[float, list[dict[str, Any]]] | None = None
@@ -225,6 +230,18 @@ def _json_value(value: Any) -> str | int | float | bool | None:
     return str(value)
 
 
+def _graph_has_content(graph: str) -> bool:
+    """Check the graph resource itself, which may be empty despite SPARQL metadata."""
+    try:
+        request = Request(graph, headers={"Accept": "text/turtle", "User-Agent": "curl/8.0.0"})
+        with urlopen(request, timeout=10) as response:
+            content = response.read(4096).strip()
+    except (HTTPError, URLError, OSError) as error:
+        logger.warning("Skipping inaccessible named graph %s: %s", graph, error)
+        return False
+    return bool(content) and content != b"None"
+
+
 def query_run_values(run_id: str) -> dict[str, Any]:
     """Query parameter and metric values from one run's named graph."""
     run = next((item for item in load_runs() if item.get("run_id") == run_id), None)
@@ -342,6 +359,16 @@ def load_runs(*, force: bool = False) -> list[dict[str, Any]]:
             if graph_row.get("run_id") and graph_row.get("graph"):
                 graph_by_run.setdefault(graph_row["run_id"], graph_row["graph"])
                 metadata_by_run.setdefault(graph_row["run_id"], graph_row)
+        # SPARQL can still contain metadata for an annotation whose URL returns None.
+        unique_graphs = set(graph_by_run.values())
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            valid_graphs = dict(zip(unique_graphs, pool.map(_graph_has_content, unique_graphs)))
+        rows = [
+            row
+            for row in rows
+            if (graph := graph_by_run.get(row.get("run_id"))) and valid_graphs[graph]
+        ]
+        run_ids = [row["run_id"] for row in rows]
         parameter_rows = (
             _sparql(build_runs_with_tool_parameters_query(run_ids)) if run_ids else []
         )
