@@ -412,7 +412,7 @@ def load_benchmarks(*, force: bool = False) -> list[dict[str, Any]]:
             ):
                 by_url[url] = {
                     "benchmark_url": url,
-                    "benchmark_title": _json_value(row.get("benchmark_title")),
+                    "benchmark_title": _json_value(row.get("benchmark_title")) or url,
                     "description": _json_value(row.get("description")),
                     "research_problem_uri": row.get("research_problem_uri"),
                     "version": _json_value(row.get("version")),

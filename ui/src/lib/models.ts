@@ -2,7 +2,7 @@ export interface Benchmark {
   benchmark_url: string;
   benchmark_title: string;
   description: string | null;
-  research_problem_uri: string;
+  research_problem_uri: string | null;
   version: string | null;
   repo: string | null;
 }
