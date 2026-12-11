@@ -15,6 +15,7 @@ import {
   visibleRuns as filterVisibleRuns,
   type RunRow,
 } from '../lib/publishedRuns';
+import type { SoftwareStyle } from '../lib/softwareStyle';
 import ToolParametersDialog from './ToolParametersDialog.vue';
 import GridActionLink from './GridActionLink.vue';
 
@@ -24,8 +25,9 @@ const props = defineProps<{
   error: string;
   benchmarkSelected: boolean;
   updated: string;
+  styles?: Map<string, SoftwareStyle>;
 }>();
-const emit = defineEmits<{ analyze: [runs: Run[]] }>();
+const emit = defineEmits<{ analyze: [runs: Run[]]; refresh: [] }>();
 const mainBranchOnly = ref(true);
 const search = ref('');
 const selectedRuns = ref<RunRow[]>([]);
@@ -44,10 +46,10 @@ const groups = computed(() => softwareGroups(groupedRuns.value));
 const canCompare = computed(() => canCompareRuns(selectedRuns.value));
 const compareHint = computed(() =>
   selectedRuns.value.length < 2
-    ? 'Select at least two runs to compare'
+    ? 'Select at least two results to compare'
     : canCompare.value
-      ? `Compare ${selectedRuns.value.length} selected runs`
-      : 'Select runs from the same benchmark',
+      ? `Compare ${selectedRuns.value.length} selected results`
+      : 'Select results from the same benchmark',
 );
 
 watch([visibleRuns, search], () => {
@@ -70,29 +72,41 @@ function openRun(event: { data: RunRow; originalEvent: Event }): void {
 
 <template>
   <section class="section-block">
-    <div class="section-heading"><h2 class="section-title">Published runs</h2></div>
+    <div class="sec-h"><h2>Published results</h2></div>
+    <p class="sec-desc">
+      Each result is one complete computation of the benchmark by a software version, published with
+      its data and provenance on RoHub. Select two or more to compare them, or open one to see its
+      values.
+    </p>
     <p v-if="error && runs.length" class="grid-error" role="alert">{{ error }}</p>
     <div class="toolbar">
       <span class="search"
         ><i class="pi pi-search"></i
-        ><InputText v-model="search" type="search" placeholder="Search ..." aria-label="Search ..."
+        ><InputText
+          v-model="search"
+          type="search"
+          placeholder="Software, version or date…"
+          aria-label="Search results by software, version or date"
       /></span>
       <label class="release-filter">
-        <ToggleSwitch v-model="mainBranchOnly" aria-label="Latest Release" />
-        <span>Latest Release</span>
+        <ToggleSwitch v-model="mainBranchOnly" aria-label="Latest releases only" />
+        <span>Latest releases only</span>
       </label>
       <span class="compare-trigger"
         ><Button
           label="Compare"
           icon="pi pi-chart-line"
-          outlined
           :disabled="!canCompare"
           :title="compareHint"
           @click="emit('analyze', selectedRuns)"
       /></span>
+      <Button label="Refresh" icon="pi pi-refresh" outlined @click="emit('refresh')" />
     </div>
     <div class="summary">
-      <span>Updated {{ updated }}</span>
+      <span
+        >Updated {{ updated }} · {{ selectedRuns.length }} of {{ groupedRuns.length }} results
+        selected<template v-if="!canCompare"> · {{ compareHint.toLowerCase() }}</template></span
+      >
     </div>
     <div class="grid-loading-wrapper runs-wrapper">
       <DataTable
@@ -177,8 +191,8 @@ function openRun(event: { data: RunRow; originalEvent: Event }): void {
               <button
                 class="grid-icon-button"
                 type="button"
-                title="Open run dialog"
-                aria-label="Open run dialog"
+                title="Plot and values of this result"
+                aria-label="Plot and values of this result"
                 @click.stop="emit('analyze', [slot.data])"
               >
                 <i class="pi pi-chart-line" aria-hidden="true"></i>
@@ -198,6 +212,13 @@ function openRun(event: { data: RunRow; originalEvent: Event }): void {
         </Column>
         <template #groupheader="slot">
           <div class="software-group-content">
+            <span
+              v-if="styles?.get(groups.get(slot.data.software_group_key)?.name || '')"
+              class="dot"
+              :style="{
+                background: styles.get(groups.get(slot.data.software_group_key)?.name || '')?.color,
+              }"
+            ></span>
             <a
               v-if="groups.get(slot.data.software_group_key)?.url"
               :href="groups.get(slot.data.software_group_key)?.url || undefined"

@@ -1,3 +1,25 @@
+# Secrets and local settings
 app/.env
-app/__pycache__/*
-.venv/*
+.env
+.env.local
+ui/.env.local
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# UI build output and dependencies (see also ui/.gitignore)
+ui/node_modules/
+ui/dist/
+
+# Logs
+*.log
+
+# Operating system and editor files
+.DS_Store
+Thumbs.db
+.idea/

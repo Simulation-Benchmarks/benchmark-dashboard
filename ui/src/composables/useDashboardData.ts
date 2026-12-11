@@ -1,16 +1,10 @@
-import { computed, ref } from 'vue';
+import { ref } from 'vue';
 import { api } from '../lib/api';
 import type { Benchmark, Run } from '../lib/models';
 
 export function useDashboardData() {
   const benchmarks = ref<Benchmark[]>([]);
   const runs = ref<Run[]>([]);
-  const selectedBenchmarkUrl = ref('');
-  const publishedRuns = computed(() =>
-    selectedBenchmarkUrl.value
-      ? runs.value.filter((run) => run.benchmark_url === selectedBenchmarkUrl.value)
-      : runs.value,
-  );
   const benchmarkLoading = ref(true);
   const runsLoading = ref(true);
   const benchmarkError = ref('');
@@ -58,8 +52,7 @@ export function useDashboardData() {
 
   return {
     benchmarks,
-    publishedRuns,
-    selectedBenchmarkUrl,
+    runs,
     benchmarkLoading,
     runsLoading,
     benchmarkError,

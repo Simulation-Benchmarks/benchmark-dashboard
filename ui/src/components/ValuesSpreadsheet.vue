@@ -16,11 +16,12 @@ import type { IDisposable } from '@univerjs/core';
 import type { AnalysisRow, RunAnalysisData, SheetSnapshot } from '../lib/analysis';
 import type { ValueColumn } from '../lib/models';
 import { colors, dark } from '../lib/theme';
+import type { SoftwareStyle } from '../lib/softwareStyle';
 import '@univerjs/preset-sheets-core/lib/index.css';
 import '@univerjs/preset-sheets-filter/lib/index.css';
 import '@univerjs/preset-sheets-sort/lib/index.css';
 
-const props = defineProps<{ data: RunAnalysisData }>();
+const props = defineProps<{ data: RunAnalysisData; styles?: Map<string, SoftwareStyle> }>();
 const emit = defineEmits<{ change: [snapshot: SheetSnapshot] }>();
 const container = ref<HTMLElement | null>(null);
 const error = ref('');
@@ -44,7 +45,7 @@ const metadata =
     ? [
         { key: '__software', label: 'Software' },
         { key: '__software_version', label: 'Version' },
-        { key: '__run_id', label: 'Run' },
+        { key: '__run_id', label: 'Result ID' },
       ]
     : [{ key: '__tool_name', label: 'Tool' }];
 const sourceColumns = [...metadata, ...props.data.columns];
@@ -90,6 +91,16 @@ function registerColumnNames(): void {
   register('label');
 }
 
+const lightPalette: Record<string, string> = {
+  '--parameter-soft': '#e8f4fb',
+  '--metric-soft': '#f3e8f5',
+  '--soft': '#eef0f4',
+  '--parameter': '#046cb4',
+  '--metric': '#792182',
+  '--text': '#000e52',
+  '--column-line': '#cdd3dc',
+};
+
 function sheetColor(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
@@ -109,6 +120,40 @@ function styleHeaderRow(): void {
     .getRange(0, 0, 1, Math.max(sourceColumns.length + 12, 26))
     .setBackgroundColor(background)
     .setFontColor(background);
+}
+
+// Cell colours as in the platform prototype: parameters blue, metrics purple, each software in
+// its own colour.
+function styleBody(): void {
+  if (!sheet || !sourceRowCount) return;
+  const target = sheet;
+  // Univer adapts cell colours to its dark mode itself, so cells get the light palette.
+  const cell = {
+    parameterBg: '#f5faff',
+    parameter: '#046cb4',
+    metricBg: '#fcf7fc',
+    metric: '#792182',
+    muted: '#5a6476',
+  };
+  const kinds = new Map(props.data.columns.map((column) => [column.key, column.kind]));
+  sourceColumns.forEach((column, index) => {
+    const range = target.getRange(1, index, sourceRowCount, 1);
+    const kind = kinds.get(column.key);
+    if (kind === 'parameter')
+      range.setBackgroundColor(cell.parameterBg).setFontColor(cell.parameter);
+    else if (kind === 'metric') range.setBackgroundColor(cell.metricBg).setFontColor(cell.metric);
+    else if (column.key === '__software_version' || column.key === '__run_id')
+      range.setFontColor(cell.muted).setHorizontalAlignment('left');
+  });
+  const softwareIndex = sourceColumns.findIndex((column) => column.key === '__software');
+  props.data.rows.forEach((row, rowIndex) => {
+    const color = props.styles?.get(String(row.__software ?? ''))?.color;
+    if (softwareIndex >= 0 && color)
+      target
+        .getRange(rowIndex + 1, softwareIndex, 1, 1)
+        .setFontColor(color)
+        .setFontWeight('bold');
+  });
 }
 
 function updateCalculatedHeaderFromName(params: {
@@ -227,9 +272,10 @@ function snapshot(): void {
               textAlign: 'left' as const,
               fontFamily: 'IBM Plex',
               fontSize: 13,
-              fontColor: canvasColor(sheetColor(ink)),
-              backgroundColor: canvasColor(sheetColor(tint)),
-              borderColor: canvasColor(sheetColor('--column-line')),
+              // Univer adapts these to its dark mode, so they use the light palette.
+              fontColor: lightPalette[ink],
+              backgroundColor: lightPalette[tint],
+              borderColor: lightPalette['--column-line'],
             },
           ];
         }),
@@ -253,7 +299,11 @@ function snapshot(): void {
         const titleWidth = context?.measureText(headerLabel(column.index)).width ?? 0;
         const width = Math.min(
           480,
-          Math.max(72, sheet.getColumnWidth(column.index), Math.ceil(titleWidth + 28)),
+          Math.max(
+            column.key === '__software' ? 150 : 72,
+            sheet.getColumnWidth(column.index),
+            Math.ceil(titleWidth + 28),
+          ),
         );
         sheet.setColumnWidth(column.index, width);
       }
@@ -304,6 +354,7 @@ watch(dark, (enabled) => {
   api?.toggleDarkMode(enabled);
   sheet?.setDefaultStyle({ ff: 'IBM Plex', fs: 11, cl: { rgb: canvasColor(colors.value.text) } });
   styleHeaderRow();
+  styleBody();
   displayedHeaders = '';
   sizedContent = '';
   presentHeaders();
@@ -336,9 +387,11 @@ onMounted(() => {
       presets: [
         UniverSheetsCorePreset({
           container: container.value,
-          toolbar: window.innerHeight >= 650,
+          // A plain grid as in the prototype: no formatting ribbon or footer, but the formula
+          // bar stays so formulas can be read and edited.
+          toolbar: false,
           formulaBar: window.innerHeight >= 650,
-          footer: window.innerHeight >= 650 ? { sheetBar: false } : false,
+          footer: false,
         }),
         UniverSheetsFilterPreset(),
         UniverSheetsSortPreset(),
@@ -394,6 +447,7 @@ onMounted(() => {
       ySplit: 1,
     });
     if (sourceRowCount) sheet.getRange(0, 0, sourceRowCount + 1, columnCount).createFilter();
+    styleBody();
     subscriptions = [
       api.addEvent(api.Event.SheetValueChanged, scheduleSnapshot),
       api.addEvent(api.Event.SheetRangeFiltered, scheduleSnapshot),

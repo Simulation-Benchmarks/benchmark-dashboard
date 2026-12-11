@@ -15,6 +15,16 @@ data from the UI bypasses that cache.
 The service resolves named graphs through SPARQL for run links and values. It
 does not fetch graph URLs when loading the published-runs grid.
 
+The UI has four views, addressed by the URL hash: a landing page with search
+(`#/`), the benchmark catalogue (`#/benchmarks?q=…`), one benchmark with its
+published results grouped by software (`#/benchmark?url=…`), and the compare
+workspace for one or more results (`#/compare?run=…&run=…`) with a **Plot** and
+an **All values** tab. Each software keeps one colour and marker shape across
+these views. Under the plot, a legend lists each compared result with its
+software version, publication date, branch and RO-Crate on RoHub; the
+**Export figure** buttons write PNG or SVG files that carry the same legend and
+store it as metadata.
+
 ## Configuration
 
 The service requires RoHub credentials to download benchmark metadata. Create
@@ -34,7 +44,7 @@ name and version from its run's named graph. The group name links to the graph's
 software URL when a version is present, or to the run's `prov:used` annotation
 URL otherwise. The expanded rows show run-specific details.
 
-The run values dialog uses a Univer spreadsheet. Enter formulas directly in
+The compare workspace's **All values** tab uses a Univer spreadsheet. Enter formulas directly in
 the grid using cell references such as `=SQRT(B2)`. Column names appear in the
 sheet header above the filter row.
 Parameter and metric columns also have worksheet-defined names, so formulas can
@@ -45,8 +55,21 @@ The column header's right-click menu also offers **Rename column** for changing
 the displayed name.
 The sheet provides sorting and filtering. Edited and calculated values,
 including added columns, are available to the plot and CSV export; filters also
-apply to both. Sheet changes last until the dialog opens a different run or
+apply to both. Sheet changes last until the workspace opens a different set of
 comparison.
+
+### Legal notice and privacy policy
+
+The footer links to a legal notice and a privacy policy only when the host of the
+dashboard provides them. Set their addresses when building or starting the UI:
+
+```bash
+VITE_LEGAL_NOTICE_URL=https://example.org/legal-notice \
+VITE_PRIVACY_POLICY_URL=https://example.org/privacy \
+npm --prefix ui run build
+```
+
+They can also go in `ui/.env.local` for `make dev`.
 
 ## Local development
 

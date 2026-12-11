@@ -25,6 +25,8 @@ CACHE_SECONDS = 300
 _cache: tuple[float, list[dict[str, Any]]] | None = None
 _benchmarks_cache: tuple[float, list[dict[str, Any]]] | None = None
 _cache_lock = Lock()
+# Benchmarks need one quick query; they must not wait while runs load.
+_benchmarks_lock = Lock()
 _sparql_log: deque[dict[str, Any]] = deque(maxlen=100)
 _sparql_log_lock = Lock()
 _sparql_log_sequence = 0
@@ -393,7 +395,7 @@ def load_runs(*, force: bool = False) -> list[dict[str, Any]]:
 def load_benchmarks(*, force: bool = False) -> list[dict[str, Any]]:
     """Load benchmark objects independently of their published runs."""
     global _benchmarks_cache
-    with _cache_lock:
+    with _benchmarks_lock:
         if (
             not force
             and _benchmarks_cache
