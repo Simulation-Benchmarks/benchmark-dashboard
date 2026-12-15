@@ -63,8 +63,14 @@ export function unit(value: PlatformValue): string {
   return UNITS[key] ?? key;
 }
 
+/** A unit after a value: nothing for dimensionless quantities. */
+export function unitText(value: PlatformValue): string {
+  const short = unit(value);
+  return short === '–' ? '' : short;
+}
+
 export function text(value: PlatformValue): string {
-  if (value === null || value === undefined || value === '') return '–';
+  if (value === null || value === undefined || value === '' || isPlaceholder(value)) return '–';
   if (Array.isArray(value)) return value.map(text).join(', ');
   if (typeof value === 'object') {
     const record = value as Record<string, PlatformValue>;
@@ -107,7 +113,6 @@ export const SOFTWARE_FIELDS: [key: string, label: string][] = [
   ['software_url', 'Website'],
   ['software_repository', 'Source code'],
 ];
-
 export interface BenchmarkPlatform {
   benchmark_url: string;
   run_id: string | null;
@@ -138,7 +143,6 @@ export function benchmarkTags(part: Record<string, PlatformValue> | undefined): 
     tags.push({ kind: /valid/i.test(vv) ? 'vv-val' : 'vv-ver', label: capitalise(vv) });
   }
   const groups: [TagKind, string][] = [
-    ['field', 'research_field'],
     ['model', 'governing_equations'],
     ['regime', 'regime'],
     ['dim', 'dimension'],
@@ -149,3 +153,57 @@ export function benchmarkTags(part: Record<string, PlatformValue> | undefined): 
   }
   return tags;
 }
+
+/** The benchmark part shared by the compared results: the first one that has it. */
+export function benchmarkPart(
+  runs: Run[],
+  byRun: Map<string, PlatformMetadata>,
+): Record<string, PlatformValue> {
+  for (const run of runs) {
+    const part = byRun.get(run.run_id)?.benchmark?.benchmark;
+    if (part && Object.keys(part).length) return part;
+  }
+  return {};
+}
+
+/** Text of a field, or a dash when the metadata has no value for it. */
+export function show(value: PlatformValue): string {
+  return isEmpty(value) ? '–' : text(value);
+}
+
+/** The kinds of tag, in the order they are shown, with the metadata field each comes from. */
+export const TAG_KINDS: { kind: string; label: string; field: string; about: string }[] = [
+  {
+    kind: 'vv',
+    label: 'Type of check',
+    field: 'vv_type',
+    about:
+      'Verification: results are compared with an exact solution. Validation: with measurements.',
+  },
+  {
+    kind: 'field',
+    label: 'Research field',
+    field: 'research_field',
+    about: 'The research field the benchmark belongs to.',
+  },
+  {
+    kind: 'model',
+    label: 'Governing equations',
+    field: 'governing_equations',
+    about: 'The equations the simulations solve.',
+  },
+  { kind: 'regime', label: 'Regime', field: 'regime', about: 'The physical regime.' },
+  {
+    kind: 'dim',
+    label: 'Dimension',
+    field: 'dimension',
+    about: 'The spatial dimension of the model.',
+  },
+  {
+    kind: 'study',
+    label: 'Study type',
+    field: 'study_type',
+    about: 'What the comparison looks at.',
+  },
+];
+export const tagGroup = (kind: string) => (kind.startsWith('vv') ? 'vv' : kind);

@@ -11,3 +11,5 @@
 @import './styles/sparql-log.css';
 @import './styles/pages.css';
 @import './styles/tags.css';
+@import './styles/report.css';
+@import './styles/runs.css';

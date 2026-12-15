@@ -1,21 +1,20 @@
 <script setup lang="ts">
-// "What lies behind the numbers": the benchmark's setup, reference solution and
-// metrics, and how each compared result was produced, from the platform
-// metadata in the runs' RO-Crates (written by benchmantic). Only what has
-// data is shown: empty fields, tables and sections are left out.
-import { computed, ref, watch } from 'vue';
-import ProgressSpinner from 'primevue/progressspinner';
+// Details of a comparison, "What lies behind the numbers", laid out as in the
+// platform mockup. Values come from the results' metadata on RoHub (the
+// metadata files in each result's RO-Crate) and the published result itself;
+// a field without such data shows a dash.
+import { computed } from 'vue';
+import type { DetailsSection } from '../lib/router';
 import type { Run } from '../lib/models';
-import type { BenchmarkRef } from '../lib/provenance';
-import { api } from '../lib/api';
 import { softwareName, type SoftwareStyle } from '../lib/softwareStyle';
 import {
-  SOFTWARE_FIELDS,
   implementationOf,
   isEmpty,
   rows,
+  show,
   text,
   unit,
+  unitText,
   type PlatformMetadata,
   type PlatformValue,
 } from '../lib/platform';
@@ -23,166 +22,83 @@ import {
 const props = defineProps<{
   runs: Run[];
   styles: Map<string, SoftwareStyle>;
-  benchmark: BenchmarkRef;
+  part: Record<string, PlatformValue>;
+  byRun: Map<string, PlatformMetadata>;
+  fallbackTitle: string;
+  fallbackVersion: string | null;
+  section: DetailsSection;
 }>();
 
-const loading = ref(false);
-const failed = ref<string[]>([]);
-const byRun = ref(new Map<string, PlatformMetadata>());
-
-let requestId = 0;
-watch(
-  () => props.runs.map((run) => run.run_id).join('\n'),
-  async () => {
-    const current = ++requestId;
-    loading.value = true;
-    failed.value = [];
-    const results = await Promise.allSettled(
-      props.runs.map((run) => api.platformMetadata(run.run_id)),
-    );
-    if (current !== requestId) return;
-    const found = new Map<string, PlatformMetadata>();
-    const errors: string[] = [];
-    results.forEach((result, index) => {
-      const run = props.runs[index];
-      if (result.status === 'fulfilled') found.set(run.run_id, result.value);
-      else
-        errors.push(`${softwareName(run)}: ${(result.reason as Error)?.message || 'not loaded'}`);
-    });
-    byRun.value = found;
-    failed.value = errors;
-    loading.value = false;
-  },
-  { immediate: true },
-);
-
-// The benchmark part is the same in every run of one benchmark version: take the first.
-const bench = computed<Record<string, PlatformValue>>(() => {
-  for (const run of props.runs) {
-    const part = byRun.value.get(run.run_id)?.benchmark?.benchmark;
-    if (part && Object.keys(part).length) return part;
-  }
-  return {};
-});
-const hasBenchmark = computed(() => Object.keys(bench.value).length > 0);
+const field = (key: string) => props.part[key];
+const table = (key: string) => rows(props.part[key]);
 
 const columns = computed(() =>
   props.runs.map((run) => ({
     run,
     name: softwareName(run),
     color: props.styles.get(softwareName(run))?.color,
-    impl: implementationOf(byRun.value.get(run.run_id), run),
+    impl: implementationOf(props.byRun.get(run.run_id), run),
   })),
 );
-const anyImplementation = computed(() => columns.value.some((column) => column.impl));
+type Column = (typeof columns.value)[number];
+const impl = (column: Column, key: string): PlatformValue => column.impl?.[key];
 
-function field(key: string): PlatformValue {
-  return bench.value[key];
-}
 function isUrl(value: PlatformValue): value is string {
   return typeof value === 'string' && /^https?:\/\//.test(value);
 }
-function formatDate(value: string): string {
+function published(value: string | null): string {
+  if (!value) return '–';
   const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-}
-function branchName(url: string): string {
-  return url.split('/tree/')[1] || url;
+  return Number.isNaN(date.getTime()) ? value : date.toISOString().slice(0, 10);
 }
 
-function has(value: PlatformValue): boolean {
-  return !isEmpty(value);
-}
-const tableOf = (key: string) => rows(field(key));
-
-// Software rows with a value for at least one result.
-const softwareRows = computed(() =>
-  SOFTWARE_FIELDS.filter(([key]) =>
-    columns.value.some((column) =>
-      column.impl
-        ? has(column.impl[key])
-        : key === 'software_version' && !!column.run.software_version,
-    ),
-  ),
-);
-function softwareValue(column: (typeof columns.value)[number], key: string): PlatformValue {
-  if (column.impl && has(column.impl[key])) return column.impl[key];
-  return key === 'software_version' ? column.run.software_version : null;
-}
-
-const show = computed(() => ({
-  setup: [
-    'summary',
-    'domain',
-    'boundary_conditions',
-    'model_parameters',
-    'derived_quantities',
-    'numerical_parameters',
-    'configurations',
-  ].some((key) => has(field(key))),
-  exact: has(field('reference_solution')) || has(field('reference_equations')),
-  metrics: tableOf('metrics').length > 0 || has(field('error_notes')),
-  software: anyImplementation.value && softwareRows.value.length > 0,
-  provenance: true,
-}));
-const sections = computed(() =>
-  (
-    [
-      ['setup', 'Setup'],
-      ['exact', 'Reference solution'],
-      ['metrics', 'Comparison metrics'],
-      ['software', 'Software and methods'],
-      ['provenance', 'Provenance'],
-    ] as const
-  ).filter(([id]) => show.value[id]),
-);
-const number = (id: string) => sections.value.findIndex(([key]) => key === id) + 1;
-const metricHas = (column: 'formula' | 'ideal_value') =>
-  tableOf('metrics').some((row) => has(row[column]));
+const softwareRows: [label: string, value: (column: Column) => PlatformValue, chip?: boolean][] = [
+  ['Version', (column) => impl(column, 'software_version')],
+  ['Implementation', (column) => impl(column, 'implementation_type'), true],
+  ['Repository', (column) => impl(column, 'software_repository')],
+  ['Discretization', (column) => impl(column, 'discretization')],
+  ['Nonlinear solver', () => null],
+  ['Linear solver', () => null],
+  ['Stopping rule', () => null],
+  ['Tool-specific settings', () => null],
+];
 </script>
 
 <template>
-  <section class="pd">
-    <header class="pd-head">
-      <p class="pd-eyebrow">
-        Details · {{ benchmark.title
-        }}<span v-if="benchmark.version"> v{{ benchmark.version }}</span>
-      </p>
-      <h2>What lies behind the numbers</h2>
-      <nav v-if="!loading" class="pd-toc" aria-label="Details">
-        <a v-for="[id, label] in sections" :key="id" :href="`#pd-${id}`"
-          ><span class="pd-num">{{ number(id) }}</span
-          >{{ label }}</a
-        >
-      </nav>
-    </header>
+  <div class="rep">
+    <div class="ctx-main">
+      <!-- 1 Setup -->
+      <section v-if="section === 'setup'" id="g-case" class="card">
+        <h2><span class="n">1</span>Setup</h2>
+        <p>{{ show(field('domain')) }}</p>
+        <div class="r-two">
+          <figure>
+            <div class="geo-ph" style="min-height: 260px" role="img" aria-label="Geometry">
+              <i class="pi pi-image" aria-hidden="true"></i><span>Geometry</span>
+            </div>
+            <figcaption>Figure 1.</figcaption>
+          </figure>
+          <div class="col">
+            <h3 style="margin: 0">Domain</h3>
+            <p class="small">
+              Main dimensions are given in Figure 1; the values below follow from them.
+            </p>
+            <div class="tbl">
+              <table>
+                <tbody>
+                  <tr>
+                    <th>Coordinates</th>
+                    <td class="num">{{ show(field('dimension')) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
 
-    <div v-if="loading" class="analysis-state">
-      <ProgressSpinner aria-label="Loading the results' metadata" />
-      <p>Reading the metadata from the results' RO-Crates…</p>
-    </div>
-    <template v-else>
-      <p v-for="message in failed" :key="message" class="grid-error" role="alert">
-        {{ message }}
-      </p>
-
-      <section v-if="show.setup" id="pd-setup" class="pd-sec">
-        <h3>
-          <span class="pd-num">{{ number('setup') }}</span
-          >Setup
-        </h3>
-        <p v-if="has(field('summary'))">{{ text(field('summary')) }}</p>
-
-        <template v-if="has(field('domain'))">
-          <h4>Domain</h4>
-          <p>{{ text(field('domain')) }}</p>
-        </template>
-
-        <template v-if="tableOf('boundary_conditions').length">
-          <h4>Boundary conditions</h4>
-          <table class="pd-table">
+        <h3>Boundary conditions</h3>
+        <div class="tbl">
+          <table>
             <thead>
               <tr>
                 <th>Boundary</th>
@@ -191,359 +107,287 @@ const metricHas = (column: 'formula' | 'ideal_value') =>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(row, index) in tableOf('boundary_conditions')" :key="index">
-                <th>{{ text(row.boundary) }}</th>
-                <td>{{ text(row.condition) }}</td>
-                <td>{{ text(row.value) }}</td>
+              <template v-if="table('boundary_conditions').length">
+                <tr v-for="(row, index) in table('boundary_conditions')" :key="index">
+                  <th>{{ show(row.boundary) }}</th>
+                  <td>{{ show(row.condition) }}</td>
+                  <td class="num">{{ show(row.value) }}</td>
+                </tr>
+              </template>
+              <tr v-else>
+                <th>–</th>
+                <td>–</td>
+                <td class="num">–</td>
               </tr>
             </tbody>
           </table>
-        </template>
+        </div>
 
-        <template v-if="tableOf('model_parameters').length">
-          <h4>Model parameters</h4>
-          <p class="pd-sub">Physical inputs of the benchmark.</p>
-          <table class="pd-table">
-            <thead>
-              <tr>
-                <th>Parameter</th>
-                <th>Value</th>
-                <th>Unit</th>
-                <th>Description</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in tableOf('model_parameters')" :key="text(row.name)">
-                <th>
-                  <code>{{ text(row.name) }}</code>
-                </th>
-                <td>{{ text(row.value ?? row.values) }}</td>
-                <td>{{ unit(row.unit) }}</td>
-                <td class="pd-desc">{{ has(row.description) ? text(row.description) : '' }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </template>
+        <div class="r-two">
+          <div class="col">
+            <h3 style="margin: 0">Model parameters</h3>
+            <p class="small">Physical inputs of the benchmark.</p>
+            <div class="tbl">
+              <table>
+                <tbody>
+                  <template v-if="table('model_parameters').length">
+                    <tr v-for="row in table('model_parameters')" :key="text(row.name)">
+                      <th>{{ show(row.name) }}</th>
+                      <td class="num">
+                        {{ show(row.value ?? row.values) }} {{ unitText(row.unit) }}
+                      </td>
+                    </tr>
+                  </template>
+                  <tr v-else>
+                    <th>–</th>
+                    <td class="num">–</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="col">
+            <h3 style="margin: 0">Derived quantities</h3>
+            <p class="small">Follow from the parameters above.</p>
+            <div class="tbl">
+              <table>
+                <tbody>
+                  <template v-if="table('derived_quantities').length">
+                    <tr v-for="(row, index) in table('derived_quantities')" :key="index">
+                      <th>{{ show(row.name) }}</th>
+                      <td class="num">{{ show(row.value) }}</td>
+                    </tr>
+                  </template>
+                  <tr v-else>
+                    <th>–</th>
+                    <td class="num">–</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
 
-        <template v-if="tableOf('derived_quantities').length">
-          <h4>Derived quantities</h4>
-          <p class="pd-sub">Follow from the parameters above.</p>
-          <table class="pd-table">
-            <tbody>
-              <tr v-for="(row, index) in tableOf('derived_quantities')" :key="index">
-                <th>{{ text(row.name) }}</th>
-                <td>{{ text(row.value) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </template>
-
-        <template v-if="tableOf('numerical_parameters').length || tableOf('configurations').length">
-          <h4>Numerical parameters</h4>
-          <table v-if="tableOf('numerical_parameters').length" class="pd-table">
+        <h3>Numerical parameters</h3>
+        <div class="tbl">
+          <table>
             <thead>
               <tr>
                 <th>Parameter</th>
                 <th>Values</th>
                 <th>Unit</th>
-                <th>Description</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in tableOf('numerical_parameters')" :key="text(row.name)">
-                <th>
-                  <code>{{ text(row.name) }}</code>
-                </th>
-                <td>{{ text(row.values ?? row.value) }}</td>
-                <td>{{ unit(row.unit) }}</td>
-                <td class="pd-desc">{{ has(row.description) ? text(row.description) : '' }}</td>
+              <template v-if="table('numerical_parameters').length">
+                <tr v-for="row in table('numerical_parameters')" :key="text(row.name)">
+                  <th>{{ show(row.name) }}</th>
+                  <td class="num">{{ show(row.values ?? row.value) }}</td>
+                  <td class="num">{{ row.unit ? unit(row.unit) : '–' }}</td>
+                </tr>
+              </template>
+              <tr v-else>
+                <th>–</th>
+                <td class="num">–</td>
+                <td class="num">–</td>
               </tr>
             </tbody>
           </table>
-          <table v-if="tableOf('configurations').length" class="pd-table">
+        </div>
+        <div class="tbl">
+          <table>
             <thead>
               <tr>
+                <th>Level</th>
                 <th>Configuration</th>
                 <th>Description</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in tableOf('configurations')" :key="text(row.id)">
-                <th>
-                  <code>{{ text(row.id) }}</code>
-                </th>
-                <td>{{ has(row.label) ? text(row.label) : '' }}</td>
+              <template v-if="table('configurations').length">
+                <tr v-for="(row, index) in table('configurations')" :key="text(row.id)">
+                  <th>{{ index + 1 }}</th>
+                  <td class="num">{{ show(row.id) }}</td>
+                  <td>{{ show(row.label) }}</td>
+                </tr>
+              </template>
+              <tr v-else>
+                <th>–</th>
+                <td class="num">–</td>
+                <td>–</td>
               </tr>
             </tbody>
           </table>
-        </template>
+        </div>
       </section>
 
-      <section v-if="show.exact" id="pd-exact" class="pd-sec">
-        <h3>
-          <span class="pd-num">{{ number('exact') }}</span
-          >Reference solution
-        </h3>
-        <p v-if="has(field('reference_solution'))">{{ text(field('reference_solution')) }}</p>
-        <pre v-if="has(field('reference_equations'))" class="pd-latex">{{
-          text(field('reference_equations'))
-        }}</pre>
+      <!-- 2 Reference solution -->
+      <section v-if="section === 'reference'" id="g-ref" class="card">
+        <h2><span class="n">2</span>Reference solution</h2>
+        <p>{{ show(field('reference_solution')) }}</p>
+        <div class="eq">{{ show(field('reference_equations')) }}</div>
       </section>
 
-      <section v-if="show.metrics" id="pd-metrics" class="pd-sec">
-        <h3>
-          <span class="pd-num">{{ number('metrics') }}</span
-          >Comparison metrics
-        </h3>
-        <table v-if="tableOf('metrics').length" class="pd-table">
-          <thead>
-            <tr>
-              <th>Metric</th>
-              <th v-if="metricHas('formula')">Formula</th>
-              <th v-if="metricHas('ideal_value')">Ideal value</th>
-              <th>Unit</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in tableOf('metrics')" :key="text(row.name)">
-              <th>
-                <code>{{ text(row.name) }}</code>
-                <span v-if="has(row.description)" class="pd-desc">{{ text(row.description) }}</span>
-              </th>
-              <td v-if="metricHas('formula')">
-                <code v-if="has(row.formula)">{{ text(row.formula) }}</code>
-              </td>
-              <td v-if="metricHas('ideal_value')">
-                {{ has(row.ideal_value) ? text(row.ideal_value) : '' }}
-              </td>
-              <td>{{ unit(row.unit) }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <template v-if="has(field('error_notes'))">
-          <h4>How the errors are measured</h4>
-          <p>{{ text(field('error_notes')) }}</p>
-        </template>
+      <!-- 3 Comparison metrics -->
+      <section v-if="section === 'metrics'" id="g-meas" class="card">
+        <h2><span class="n">3</span>Comparison metrics</h2>
+        <p v-if="table('metrics').length">
+          {{ table('metrics').length }} metrics compare each result with the reference.
+        </p>
+        <div class="tbl">
+          <table>
+            <thead>
+              <tr>
+                <th>Metric</th>
+                <th>Formula</th>
+                <th>Ideal value</th>
+                <th>Unit</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template v-if="table('metrics').length">
+                <tr v-for="row in table('metrics')" :key="text(row.name)">
+                  <td>
+                    <span class="num mono">{{ show(row.name) }}</span
+                    ><br /><span class="small">{{
+                      isEmpty(row.description) ? '–' : text(row.description)
+                    }}</span>
+                  </td>
+                  <td>{{ show(row.formula) }}</td>
+                  <td>{{ show(row.ideal_value) }}</td>
+                  <td class="num">{{ row.unit ? unit(row.unit) : '–' }}</td>
+                </tr>
+              </template>
+              <tr v-else>
+                <td>–</td>
+                <td>–</td>
+                <td>–</td>
+                <td class="num">–</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h3>How the errors are measured</h3>
+        <ul class="plain">
+          <li>{{ show(field('error_notes')) }}</li>
+          <li>Observed order between two levels: log₂(e<sub>coarse</sub>/e<sub>fine</sub>).</li>
+        </ul>
       </section>
 
-      <section v-if="show.software" id="pd-software" class="pd-sec">
-        <h3>
-          <span class="pd-num">{{ number('software') }}</span
-          >Software and methods
-        </h3>
-        <table class="pd-table pd-cols">
-          <thead>
-            <tr>
-              <th></th>
-              <th v-for="column in columns" :key="column.run.run_id">
-                <span class="dot" :style="{ background: column.color }"></span>{{ column.name }}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="[key, label] in softwareRows" :key="key">
-              <th>{{ label }}</th>
-              <td v-for="column in columns" :key="column.run.run_id">
-                <a
-                  v-if="isUrl(softwareValue(column, key))"
-                  :href="softwareValue(column, key) as string"
-                  target="_blank"
-                  rel="noopener"
-                  >{{ softwareValue(column, key) }}</a
-                >
-                <template v-else-if="has(softwareValue(column, key))">{{
-                  text(softwareValue(column, key))
-                }}</template>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+      <!-- 4 Software and methods -->
+      <section v-if="section === 'software'" id="g-tools" class="card">
+        <h2><span class="n">4</span>Software and methods</h2>
+        <div class="tbl">
+          <table class="wide-t">
+            <thead>
+              <tr>
+                <th></th>
+                <th v-for="column in columns" :key="column.run.run_id">
+                  <span class="tool"
+                    ><span class="dot" :style="{ background: column.color }"></span
+                    >{{ column.name }}</span
+                  >
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="[label, value, chip] in softwareRows" :key="label">
+                <th>{{ label }}</th>
+                <td v-for="column in columns" :key="column.run.run_id">
+                  <template v-if="isEmpty(value(column))">–</template>
+                  <span v-else-if="chip" class="chip">{{ text(value(column)) }}</span>
+                  <a
+                    v-else-if="isUrl(value(column))"
+                    :href="value(column) as string"
+                    target="_blank"
+                    rel="noopener"
+                    >{{ value(column) }}</a
+                  >
+                  <template v-else>{{ text(value(column)) }}</template>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
-      <section id="pd-provenance" class="pd-sec">
-        <h3>
-          <span class="pd-num">{{ number('provenance') }}</span
-          >Provenance
-        </h3>
-        <table class="pd-table pd-cols">
-          <thead>
-            <tr>
-              <th></th>
-              <th v-for="column in columns" :key="column.run.run_id">
-                <span class="dot" :style="{ background: column.color }"></span>{{ column.name }}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th>Published</th>
-              <td v-for="column in columns" :key="column.run.run_id">
-                {{ column.run.datePublished ? formatDate(column.run.datePublished) : '' }}
-              </td>
-            </tr>
-            <tr v-if="columns.some((column) => column.run.branch_url)">
-              <th>Branch</th>
-              <td v-for="column in columns" :key="column.run.run_id">
-                <a
-                  v-if="column.run.branch_url"
-                  :href="column.run.branch_url"
-                  target="_blank"
-                  rel="noopener"
-                  >{{ branchName(column.run.branch_url) }}</a
-                >
-              </td>
-            </tr>
-            <tr v-if="columns.some((column) => column.run.software_version)">
-              <th>Software version</th>
-              <td v-for="column in columns" :key="column.run.run_id">
-                {{ column.run.software_version || '' }}
-              </td>
-            </tr>
-            <tr>
-              <th>Provenance record</th>
-              <td v-for="column in columns" :key="column.run.run_id">
-                <a :href="column.run.run_id" target="_blank" rel="noopener">RO-Crate on RoHub</a>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+      <!-- 5 Provenance -->
+      <section v-if="section === 'provenance'" id="g-prov" class="card">
+        <h2><span class="n">5</span>Provenance</h2>
+        <div class="tbl">
+          <table class="wide-t">
+            <thead>
+              <tr>
+                <th></th>
+                <th v-for="column in columns" :key="column.run.run_id">
+                  <span class="tool"
+                    ><span class="dot" :style="{ background: column.color }"></span
+                    >{{ column.name }}</span
+                  >
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th>Submitted by</th>
+                <td v-for="column in columns" :key="column.run.run_id">–</td>
+              </tr>
+              <tr>
+                <th>Relation to software</th>
+                <td v-for="column in columns" :key="column.run.run_id">–</td>
+              </tr>
+              <tr>
+                <th>Submitted</th>
+                <td v-for="column in columns" :key="column.run.run_id">
+                  {{ published(column.run.datePublished) }}
+                </td>
+              </tr>
+              <tr>
+                <th>Computed on</th>
+                <td v-for="column in columns" :key="column.run.run_id">
+                  {{ show(impl(column, 'environment')) }}
+                </td>
+              </tr>
+              <tr>
+                <th>Computing time, finest level</th>
+                <td v-for="column in columns" :key="column.run.run_id">–</td>
+              </tr>
+              <tr>
+                <th>Provenance record</th>
+                <td v-for="column in columns" :key="column.run.run_id">
+                  <a :href="column.run.run_id" target="_blank" rel="noopener">RO-Crate on RoHub</a>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
-      <footer v-if="hasBenchmark" class="pd-foot">
-        <template v-if="isUrl(field('repository'))">
-          Benchmark:
-          <a :href="field('repository') as string" target="_blank" rel="noopener">{{
-            text(field('repository')).replace('https://github.com/', '')
-          }}</a>
-        </template>
-        <span v-if="has(field('version'))"> v{{ text(field('version')) }}</span>
-        <span v-if="has(field('doi'))">
-          ·
-          <a :href="`https://doi.org/${text(field('doi'))}`" target="_blank" rel="noopener"
-            >doi:{{ text(field('doi')) }}</a
-          ></span
-        >
-        <span v-if="has(field('license'))"> · {{ text(field('license')) }}</span>
+      <!-- 6 Submitter remarks -->
+      <section v-if="section === 'remarks'" id="g-rem" class="card">
+        <h2><span class="n">6</span>Submitter remarks</h2>
+        <p class="small">Notes the submitters attached to their results, shown as entered.</p>
+        <p>–</p>
+      </section>
+
+      <footer class="small">
+        Benchmark:
+        <a
+          v-if="isUrl(field('repository'))"
+          :href="field('repository') as string"
+          target="_blank"
+          rel="noopener"
+          >{{ text(field('repository')).replace('https://github.com/', '') }}</a
+        ><template v-else>–</template>
+        ·
+        <a
+          v-if="!isEmpty(field('doi'))"
+          :href="`https://doi.org/${text(field('doi'))}`"
+          target="_blank"
+          rel="noopener"
+          >doi:{{ text(field('doi')) }}</a
+        ><template v-else>–</template>
       </footer>
-    </template>
-  </section>
+    </div>
+  </div>
 </template>
-
-<style scoped>
-.pd {
-  display: grid;
-  gap: 1.5rem;
-  padding: 1rem 0 2rem;
-}
-.pd-eyebrow {
-  margin: 0;
-  font-size: 0.8rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--p-text-muted-color);
-}
-.pd-head h2 {
-  margin: 0.25rem 0;
-}
-.pd-toc {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.25rem;
-  margin-top: 0.75rem;
-}
-.pd-toc a {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  text-decoration: none;
-}
-.pd-num {
-  display: inline-grid;
-  place-items: center;
-  width: 1.5rem;
-  height: 1.5rem;
-  margin-right: 0.5rem;
-  border-radius: 50%;
-  background: var(--p-primary-color);
-  color: var(--p-primary-contrast-color);
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-.pd-toc .pd-num {
-  margin-right: 0;
-}
-.pd-sec {
-  scroll-margin-top: 5rem;
-  padding: 1.25rem 1.5rem;
-  border: 1px solid var(--p-content-border-color);
-  border-radius: 0.75rem;
-  background: var(--p-content-background);
-}
-.pd-sec h3 {
-  display: flex;
-  align-items: center;
-  margin: 0 0 0.75rem;
-}
-.pd-sec h4 {
-  margin: 1.25rem 0 0.4rem;
-}
-.pd-sub,
-.pd-note {
-  margin: 0 0 0.5rem;
-  color: var(--p-text-muted-color);
-}
-.pd-table {
-  width: 100%;
-  margin: 0.5rem 0;
-  border-collapse: collapse;
-  font-size: 0.92rem;
-}
-.pd-table th,
-.pd-table td {
-  padding: 0.45rem 0.6rem;
-  border-bottom: 1px solid var(--p-content-border-color);
-  text-align: left;
-  vertical-align: top;
-}
-.pd-table thead th {
-  font-weight: 600;
-  color: var(--p-text-muted-color);
-}
-.pd-table tbody th {
-  font-weight: 600;
-  white-space: nowrap;
-}
-.pd-cols {
-  table-layout: fixed;
-}
-.pd-cols th:first-child {
-  width: 12rem;
-}
-.pd-cols td {
-  overflow-wrap: anywhere;
-}
-.pd-desc {
-  display: block;
-  font-weight: 400;
-  color: var(--p-text-muted-color);
-  white-space: normal;
-}
-.pd-latex {
-  overflow-x: auto;
-  padding: 0.75rem 1rem;
-  border-radius: 0.5rem;
-  background: var(--p-content-hover-background);
-  white-space: pre-wrap;
-}
-.dot {
-  display: inline-block;
-  width: 0.6rem;
-  height: 0.6rem;
-  margin-right: 0.4rem;
-  border-radius: 50%;
-}
-.pd-foot {
-  font-size: 0.85rem;
-  color: var(--p-text-muted-color);
-}
-</style>

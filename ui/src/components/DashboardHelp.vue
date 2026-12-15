@@ -1,8 +1,73 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Dialog from 'primevue/dialog';
 import Button from 'primevue/button';
-import { guideOpen as visible } from '../lib/guide';
+import { guideOpen as visible, guideTag, tagSlug } from '../lib/guide';
+import { api } from '../lib/api';
+import type { Benchmark } from '../lib/models';
+import { TAG_KINDS, benchmarkTags, isEmpty, tagGroup, text } from '../lib/platform';
+
+const props = defineProps<{ benchmarks?: Benchmark[] }>();
+
+// Table of tags: every tag in the benchmarks' metadata, by kind, with the
+// benchmarks that use it. Meanings come from the metadata too; none yet.
+interface TagRow {
+  label: string;
+  meaning: string;
+  usedIn: string[];
+}
+const tagRows = ref(new Map<string, TagRow[]>());
+async function loadTags(): Promise<void> {
+  const byKind = new Map<string, Map<string, TagRow>>();
+  const list = props.benchmarks || [];
+  const results = await Promise.allSettled(
+    list.map((benchmark) => api.benchmarkPlatform(benchmark.benchmark_url)),
+  );
+  results.forEach((result, index) => {
+    if (result.status !== 'fulfilled') return;
+    const part = result.value.benchmark?.benchmark || {};
+    const title = list[index].benchmark_title.replace(/\s*\(version [^)]*\)$/, '');
+    const found = benchmarkTags(part).map((tag) => [tagGroup(tag.kind), tag.label]);
+    if (!isEmpty(part.research_field)) found.push(['field', text(part.research_field)]);
+    for (const [kind, label] of found) {
+      const rows = byKind.get(kind) || new Map<string, TagRow>();
+      const row = rows.get(label) || { label, meaning: '–', usedIn: [] };
+      if (!row.usedIn.includes(title)) row.usedIn.push(title);
+      rows.set(label, row);
+      byKind.set(kind, rows);
+    }
+  });
+  tagRows.value = new Map([...byKind].map(([kind, rows]) => [kind, [...rows.values()]]));
+}
+const tagClass = (kind: string, label: string) =>
+  kind === 'vv'
+    ? ['vv', /valid/i.test(label) ? 'vv-val' : 'vv-ver']
+    : kind === 'field'
+      ? ['tag', 'tag-field']
+      : ['tag', `tag-${kind}`];
+const tagFocus = ref('');
+
+// Opened from a tag: show the table and its row (or the kind's rows).
+watch(
+  () => [visible.value, guideTag.value] as const,
+  async ([open, target]) => {
+    if (!open) {
+      guideTag.value = null;
+      return;
+    }
+    void loadTags();
+    if (!target) return;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await nextTick();
+    const id = target === 'tags' ? 'help-tags' : tagSlug(target);
+    const element =
+      document.getElementById(id) ||
+      document.getElementById(tagSlug(target.split(':')[0])) ||
+      document.getElementById('help-tags');
+    tagFocus.value = element?.id || '';
+    element?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  },
+);
 
 interface TourStep {
   selector: string;
@@ -276,6 +341,54 @@ onBeforeUnmount(() => {
             status.
           </p>
         </article>
+      </div>
+    </section>
+    <section id="help-tags" class="help-section" :class="{ on: tagFocus === 'help-tags' }">
+      <h3>Tags</h3>
+      <p>
+        Tags under a benchmark's name describe the problem; select one to come here. They come from
+        the benchmark's metadata in its results' RO-Crates on RoHub.
+      </p>
+      <div class="help-tags-wrap">
+        <table class="help-tags">
+          <thead>
+            <tr>
+              <th>Tag</th>
+              <th>Meaning</th>
+              <th>Used in</th>
+            </tr>
+          </thead>
+          <tbody v-for="kind in TAG_KINDS" :key="kind.kind">
+            <tr
+              :id="tagSlug(kind.kind)"
+              class="tg-cat"
+              :class="{ on: tagFocus === tagSlug(kind.kind) }"
+            >
+              <th colspan="3">
+                {{ kind.label }} <span class="tg-about">{{ kind.about }}</span>
+              </th>
+            </tr>
+            <template v-if="tagRows.get(kind.kind)?.length">
+              <tr
+                v-for="row in tagRows.get(kind.kind)"
+                :id="tagSlug(`${kind.kind}:${row.label}`)"
+                :key="row.label"
+                :class="{ on: tagFocus === tagSlug(`${kind.kind}:${row.label}`) }"
+              >
+                <td>
+                  <span :class="tagClass(kind.kind, row.label)">{{ row.label }}</span>
+                </td>
+                <td>{{ row.meaning }}</td>
+                <td>{{ row.usedIn.join(', ') }}</td>
+              </tr>
+            </template>
+            <tr v-else>
+              <td>–</td>
+              <td>–</td>
+              <td>–</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </section>
     <section class="help-section">

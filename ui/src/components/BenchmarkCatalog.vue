@@ -14,6 +14,7 @@ import {
 import { repositoryUrl } from '../lib/formatters';
 import type { Benchmark, BenchmarkMetadata, Run } from '../lib/models';
 import { api } from '../lib/api';
+import { isEmpty, rows, show, text, type PlatformValue } from '../lib/platform';
 import { href, navigate } from '../lib/router';
 import { softwareStyles } from '../lib/softwareStyle';
 
@@ -29,6 +30,7 @@ const emit = defineEmits<{ refresh: [] }>();
 const search = ref(props.query);
 const expanded = ref<string[]>([]);
 const metadata = ref(new Map<string, BenchmarkMetadata | 'loading' | 'error'>());
+const platform = ref(new Map<string, Record<string, PlatformValue>>());
 
 const allGroups = computed(() => groupBenchmarks(props.benchmarks));
 const groups = computed(() => searchBenchmarkGroups(allGroups.value, props.runs, search.value));
@@ -68,7 +70,10 @@ function toggle(group: BenchmarkGroup): void {
   expanded.value = open
     ? [...expanded.value, group.key]
     : expanded.value.filter((key) => key !== group.key);
-  if (open) void loadMetadata(latest(group));
+  if (open) {
+    void loadMetadata(latest(group));
+    void loadPlatform(latest(group));
+  }
 }
 
 async function loadMetadata(benchmark: Benchmark): Promise<void> {
@@ -87,7 +92,10 @@ watch(
   () =>
     groups.value
       .filter((group) => expanded.value.includes(group.key))
-      .forEach((group) => void loadMetadata(latest(group))),
+      .forEach((group) => {
+        void loadMetadata(latest(group));
+        void loadPlatform(latest(group));
+      }),
   { immediate: true },
 );
 
@@ -97,6 +105,47 @@ const styles = (benchmark: Benchmark) =>
   softwareStyles(props.runs.filter((run) => run.benchmark_url === benchmark.benchmark_url));
 const openHref = (benchmark: Benchmark) =>
   href({ name: 'benchmark', benchmarkUrl: benchmark.benchmark_url });
+// A click anywhere in a row opens or closes its preview; links in it still work.
+function onRowClick(event: MouseEvent, group: BenchmarkGroup): void {
+  if ((event.target as HTMLElement).closest('a, button, input')) return;
+  if (window.getSelection()?.toString()) return;
+  toggle(group);
+}
+
+// Benchmark fields from its platform metadata on RoHub (newest results that carry it).
+async function loadPlatform(benchmark: Benchmark): Promise<void> {
+  const key = benchmark.benchmark_url;
+  if (!key || platform.value.has(key)) return;
+  platform.value = new Map(platform.value).set(key, {});
+  try {
+    const result = await api.benchmarkPlatform(key);
+    platform.value = new Map(platform.value).set(key, result.benchmark?.benchmark || {});
+  } catch {
+    // Fields stay empty.
+  }
+}
+watch(groups, (value) => value.forEach((group) => void loadPlatform(latest(group))), {
+  immediate: true,
+});
+const part = (benchmark: Benchmark) => platform.value.get(benchmark.benchmark_url) || {};
+const platformField = (benchmark: Benchmark, key: string) => show(part(benchmark)[key]);
+const aka = (benchmark: Benchmark): string[] => {
+  const value = part(benchmark).alternative_names;
+  if (isEmpty(value)) return [];
+  return (Array.isArray(value) ? value : String(value).split(','))
+    .map((item) => text(item).trim())
+    .filter((item) => item && item !== '–');
+};
+const configurations = (benchmark: Benchmark) => {
+  const list = rows(part(benchmark).configurations).map((row) => text(row.id));
+  return list.length ? list.join(' · ') : '–';
+};
+const variables = (benchmark: Benchmark, kind: 'parameters' | 'metrics') => {
+  const value = meta(benchmark);
+  return value && typeof value === 'object' ? value[kind] : [];
+};
+const metaState = (benchmark: Benchmark) => (meta(benchmark) === 'loading' ? 'Loading…' : '–');
+
 const repoLabel = (url: string | null) =>
   url?.replace(/^https?:\/\/(www\.)?github\.com\//, '').replace(/\/$/, '') || '';
 </script>
@@ -156,20 +205,25 @@ const repoLabel = (url: string | null) =>
             <th class="col-x"><span class="visually-hidden">Details</span></th>
             <th>Benchmark</th>
             <th class="col-num">Version</th>
+            <th class="col-domain">Research domain</th>
             <th class="col-num">Submissions</th>
             <th class="col-open">Open in</th>
           </tr>
         </thead>
         <tbody>
           <template v-for="group in groups" :key="group.key">
-            <tr class="bench-row" :class="{ on: expanded.includes(group.key) }">
+            <tr
+              class="bench-row"
+              :class="{ on: expanded.includes(group.key) }"
+              @click="onRowClick($event, group)"
+            >
               <td class="col-x">
                 <button
                   type="button"
                   class="icon-btn"
                   :aria-expanded="expanded.includes(group.key)"
                   :aria-label="`${expanded.includes(group.key) ? 'Hide' : 'Show'} details of ${group.key}`"
-                  @click="toggle(group)"
+                  @click.stop="toggle(group)"
                 >
                   <i
                     class="pi"
@@ -179,13 +233,14 @@ const repoLabel = (url: string | null) =>
                 </button>
               </td>
               <td>
-                <a class="bench-name" :href="openHref(latest(group))">{{ group.key }}</a>
+                <span class="bench-name">{{ group.key }}</span>
                 <BenchmarkTags :benchmark-url="latest(group).benchmark_url" small />
                 <p v-if="latest(group).description" class="bench-desc">
                   {{ latest(group).description }}
                 </p>
               </td>
               <td class="col-num">{{ latest(group).version || '—' }}</td>
+              <td class="col-domain">{{ platformField(latest(group), 'research_field') }}</td>
               <td class="col-num">{{ submissions(latest(group)) }}</td>
               <td class="col-open">
                 <a
@@ -203,127 +258,147 @@ const repoLabel = (url: string | null) =>
                 </a>
               </td>
             </tr>
-            <tr v-if="expanded.includes(group.key)" class="bench-preview">
-              <td></td>
-              <td colspan="4">
-                <p v-if="latest(group).description" class="pv-desc">
-                  {{ latest(group).description }}
-                </p>
-                <div class="pv-block">
-                  <span class="pv-label">Simulation codes</span>
-                  <div class="chips">
-                    <span v-for="item in software(latest(group))" :key="item.name" class="code-chip"
-                      ><span
-                        class="dot"
-                        :style="{ background: styles(latest(group)).get(item.name)?.color }"
-                      ></span
-                      ><b>{{ item.name }}</b
-                      ><span v-if="item.versions.length">{{ item.versions.join(', ') }}</span></span
-                    >
-                    <span v-if="!software(latest(group)).length" class="muted"
-                      >No published results yet.</span
-                    >
+            <tr v-if="expanded.includes(group.key)" class="bench-preview xp-row">
+              <td colspan="6">
+                <div class="xp">
+                  <figure class="xp-geo">
+                    <div class="xp-geo-box" role="img" aria-label="Geometry">
+                      <i class="pi pi-image" aria-hidden="true"></i>
+                      <span>Geometry</span>
+                    </div>
+                  </figure>
+                  <div class="xp-info">
+                    <p class="xp-desc">{{ latest(group).description || '–' }}</p>
+                    <dl class="xp-dl">
+                      <div v-if="aka(latest(group)).length" class="wide">
+                        <dt>Also known as</dt>
+                        <dd class="xp-aka">
+                          <span v-for="name in aka(latest(group))" :key="name">{{ name }}</span>
+                        </dd>
+                      </div>
+                      <div class="wide">
+                        <dt>Simulation codes</dt>
+                        <dd class="chips">
+                          <span
+                            v-for="item in software(latest(group))"
+                            :key="item.name"
+                            class="code-chip"
+                            ><span
+                              class="dot"
+                              :style="{ background: styles(latest(group)).get(item.name)?.color }"
+                            ></span
+                            ><b>{{ item.name }}</b
+                            ><span v-if="item.versions.length">{{
+                              item.versions.join(', ')
+                            }}</span></span
+                          >
+                          <span v-if="!software(latest(group)).length" class="muted">–</span>
+                        </dd>
+                      </div>
+                      <div class="xp-fld f-ref">
+                        <dt><i class="pi pi-bullseye" aria-hidden="true"></i>Reference</dt>
+                        <dd>{{ platformField(latest(group), 'reference_solution') }}</dd>
+                      </div>
+                      <div class="xp-fld f-cfg">
+                        <dt><i class="pi pi-th-large" aria-hidden="true"></i>Configurations</dt>
+                        <dd class="mono">{{ configurations(latest(group)) }}</dd>
+                      </div>
+                      <div class="xp-fld f-par">
+                        <dt>
+                          <i class="pi pi-sliders-h" aria-hidden="true"></i>Parameters
+                          <span v-if="variables(latest(group), 'parameters').length" class="n">{{
+                            variables(latest(group), 'parameters').length
+                          }}</span>
+                        </dt>
+                        <dd class="xp-codes">
+                          <code
+                            v-for="item in variables(latest(group), 'parameters')"
+                            :key="item.name"
+                            :title="item.unit ? `Unit: ${item.unit}` : undefined"
+                            >{{ item.name }}</code
+                          >
+                          <span v-if="!variables(latest(group), 'parameters').length">{{
+                            metaState(latest(group))
+                          }}</span>
+                        </dd>
+                      </div>
+                      <div class="xp-fld f-met">
+                        <dt>
+                          <i class="pi pi-chart-bar" aria-hidden="true"></i>Metrics
+                          <span v-if="variables(latest(group), 'metrics').length" class="n">{{
+                            variables(latest(group), 'metrics').length
+                          }}</span>
+                        </dt>
+                        <dd class="xp-codes">
+                          <code
+                            v-for="item in variables(latest(group), 'metrics')"
+                            :key="item.name"
+                            :title="item.unit ? `Unit: ${item.unit}` : undefined"
+                            >{{ item.name }}</code
+                          >
+                          <span v-if="!variables(latest(group), 'metrics').length">{{
+                            metaState(latest(group))
+                          }}</span>
+                        </dd>
+                      </div>
+                      <div v-if="group.rows.length > 1" class="wide">
+                        <dt>Other versions</dt>
+                        <dd class="chips">
+                          <a
+                            v-for="row in group.rows.slice(1)"
+                            :key="row.benchmark_url"
+                            class="code-chip"
+                            :href="openHref(row)"
+                            >v{{ row.version || '—' }} · {{ submissions(row) }}
+                            {{ submissions(row) === 1 ? 'result' : 'results' }}</a
+                          >
+                        </dd>
+                      </div>
+                    </dl>
                   </div>
-                </div>
-                <div class="pv-cards">
-                  <template v-if="meta(latest(group)) === 'loading'">
-                    <div class="pv-card muted">Loading parameters and metrics…</div>
-                  </template>
-                  <template v-else-if="meta(latest(group)) === 'error'">
-                    <div class="pv-card muted">Parameters and metrics could not be loaded.</div>
-                  </template>
-                  <template v-else-if="meta(latest(group))">
-                    <div class="pv-card">
-                      <span class="pv-card-h param"
-                        >Parameters
-                        <span class="count">{{
-                          (meta(latest(group)) as BenchmarkMetadata).parameters.length
-                        }}</span></span
-                      >
-                      <div class="chips">
-                        <code
-                          v-for="item in (meta(latest(group)) as BenchmarkMetadata).parameters"
-                          :key="item.name"
-                          class="var-chip param"
-                          :title="item.unit ? `Unit: ${item.unit}` : undefined"
-                          >{{ item.name }}</code
-                        >
-                      </div>
-                    </div>
-                    <div class="pv-card">
-                      <span class="pv-card-h metric"
-                        >Metrics
-                        <span class="count">{{
-                          (meta(latest(group)) as BenchmarkMetadata).metrics.length
-                        }}</span></span
-                      >
-                      <div class="chips">
-                        <code
-                          v-for="item in (meta(latest(group)) as BenchmarkMetadata).metrics"
-                          :key="item.name"
-                          class="var-chip metric"
-                          :title="item.unit ? `Unit: ${item.unit}` : undefined"
-                          >{{ item.name }}</code
-                        >
-                      </div>
-                    </div>
-                  </template>
-                </div>
-                <div v-if="group.rows.length > 1" class="pv-block">
-                  <span class="pv-label">Other versions</span>
-                  <div class="chips">
+                  <div class="xp-links">
                     <a
-                      v-for="row in group.rows.slice(1)"
-                      :key="row.benchmark_url"
-                      class="code-chip"
-                      :href="openHref(row)"
-                      >v{{ row.version || '—' }} · {{ submissions(row) }}
-                      {{ submissions(row) === 1 ? 'result' : 'results' }}</a
+                      class="xp-link"
+                      :href="latest(group).benchmark_url"
+                      target="_blank"
+                      rel="noopener noreferrer"
                     >
+                      <img class="xp-ic" src="/assets/rohub.svg" alt="" />
+                      <span
+                        ><b>Benchmark on RoHub</b><small>Research object and metadata</small></span
+                      >
+                    </a>
+                    <a
+                      v-if="repositoryUrl(latest(group).repo)"
+                      class="xp-link"
+                      :href="repositoryUrl(latest(group).repo) || undefined"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <i class="fa-brands fa-github xp-ic" aria-hidden="true"></i>
+                      <span
+                        ><b>Source code</b
+                        ><small>{{ repoLabel(repositoryUrl(latest(group).repo)) }}</small></span
+                      >
+                    </a>
+                    <a class="xp-link go" :href="openHref(latest(group))">
+                      <i class="pi pi-arrow-right xp-ic" aria-hidden="true"></i>
+                      <span
+                        ><b>Open benchmark</b
+                        ><small
+                          >{{ submissions(latest(group)) }} published
+                          {{ submissions(latest(group)) === 1 ? 'result' : 'results' }} to explore
+                          and compare</small
+                        ></span
+                      >
+                    </a>
                   </div>
-                </div>
-                <div class="pv-links">
-                  <a
-                    class="link-card"
-                    :href="latest(group).benchmark_url"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <img class="link-card-ic" src="/assets/rohub.svg" alt="" />
-                    <span
-                      ><b>Benchmark on RoHub</b><small>Research object and metadata</small></span
-                    >
-                  </a>
-                  <a
-                    v-if="repositoryUrl(latest(group).repo)"
-                    class="link-card"
-                    :href="repositoryUrl(latest(group).repo) || undefined"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <i class="fa-brands fa-github link-card-ic" aria-hidden="true"></i>
-                    <span
-                      ><b>Source code</b
-                      ><small>{{ repoLabel(repositoryUrl(latest(group).repo)) }}</small></span
-                    >
-                  </a>
-                  <a class="link-card primary" :href="openHref(latest(group))">
-                    <i class="pi pi-chart-bar link-card-ic" aria-hidden="true"></i>
-                    <span
-                      ><b>Open benchmark</b
-                      ><small
-                        >{{ submissions(latest(group)) }} published
-                        {{ submissions(latest(group)) === 1 ? 'result' : 'results' }} to explore and
-                        compare</small
-                      ></span
-                    >
-                  </a>
                 </div>
               </td>
             </tr>
           </template>
           <tr v-if="!groups.length && !loading">
-            <td colspan="5" class="empty">
+            <td colspan="6" class="empty">
               <span v-if="error" class="error" role="alert">{{ error }}</span>
               <span v-else-if="benchmarks.length"
                 >No benchmark matches “{{ search.trim() }}”.

@@ -11,7 +11,6 @@ import { formatPublishedDate, formatPublishedDateTooltip } from '../lib/formatte
 import {
   canCompareRuns,
   groupRuns,
-  softwareGroups,
   visibleRuns as filterVisibleRuns,
   type RunRow,
 } from '../lib/publishedRuns';
@@ -31,7 +30,6 @@ const emit = defineEmits<{ analyze: [runs: Run[]]; refresh: [] }>();
 const mainBranchOnly = ref(true);
 const search = ref('');
 const selectedRuns = ref<RunRow[]>([]);
-const expandedGroups = ref<string[]>([]);
 const toolParametersDialog = ref<InstanceType<typeof ToolParametersDialog> | null>(null);
 const visibleRuns = computed(() => filterVisibleRuns(props.runs, mainBranchOnly.value));
 const groupedRuns = computed(() => groupRuns(visibleRuns.value, search.value));
@@ -42,7 +40,6 @@ const emptyMessage = computed(() => {
     ? 'This benchmark has no published runs yet.'
     : 'No published runs are available.';
 });
-const groups = computed(() => softwareGroups(groupedRuns.value));
 const canCompare = computed(() => canCompareRuns(selectedRuns.value));
 const compareHint = computed(() =>
   selectedRuns.value.length < 2
@@ -55,13 +52,6 @@ const compareHint = computed(() =>
 watch([visibleRuns, search], () => {
   selectedRuns.value = [];
 });
-watch(
-  groups,
-  (value) => {
-    expandedGroups.value = [...value.keys()];
-  },
-  { immediate: true },
-);
 
 function openRun(event: { data: RunRow; originalEvent: Event }): void {
   const target = event.originalEvent.target as HTMLElement | null;
@@ -111,21 +101,40 @@ function openRun(event: { data: RunRow; originalEvent: Event }): void {
     <div class="grid-loading-wrapper runs-wrapper">
       <DataTable
         v-model:selection="selectedRuns"
-        v-model:expandedRowGroups="expandedGroups"
         :value="groupedRuns"
         data-key="run_id"
-        row-group-mode="subheader"
-        group-rows-by="software_group_key"
         sort-field="software_group_key"
         :sort-order="1"
         removable-sort
-        expandable-row-groups
         class="runs-grid"
-        :pt="{ rowGroupHeaderCell: { colspan: 5 } }"
         table-style="min-width: 760px"
         @row-click="openRun"
       >
         <Column selection-mode="multiple" header-style="width: 48px" />
+        <Column
+          field="software_group_key"
+          header="Software"
+          sortable
+          header-class="software-column"
+          body-class="software-column"
+        >
+          <template #body="slot">
+            <span class="run-software"
+              ><span
+                class="dot"
+                :style="{ background: styles?.get(slot.data.software_name || '')?.color }"
+              ></span
+              ><a
+                v-if="slot.data.software_url"
+                :href="slot.data.software_url"
+                target="_blank"
+                rel="noopener noreferrer"
+                @click.stop
+                >{{ slot.data.software_name || 'Unknown software' }}</a
+              ><template v-else>{{ slot.data.software_name || 'Unknown software' }}</template></span
+            >
+          </template>
+        </Column>
         <Column
           field="software_version"
           header="Version"
@@ -137,7 +146,7 @@ function openRun(event: { data: RunRow; originalEvent: Event }): void {
         </Column>
         <Column
           field="datePublished"
-          header="Publish Date"
+          header="Published"
           sortable
           header-class="publish-date-column"
           body-class="publish-date-column"
@@ -167,14 +176,23 @@ function openRun(event: { data: RunRow; originalEvent: Event }): void {
                 v-if="slot.data.branch_url"
                 class="source-action"
                 :href="slot.data.branch_url"
-                title="Open run GitHub repository"
+                title="Source code of this result on GitHub"
               >
                 <i class="fa-brands fa-github github-icon" aria-hidden="true"></i>
               </GridActionLink>
+              <button
+                class="grid-icon-button"
+                type="button"
+                title="Plots and values of this result"
+                aria-label="Plots and values of this result"
+                @click.stop="emit('analyze', [slot.data])"
+              >
+                <i class="pi pi-chart-line" aria-hidden="true"></i>
+              </button>
               <GridActionLink
                 class="rohub-action"
                 :href="slot.data.run_id"
-                title="Open run in RoHub"
+                title="This result on RoHub"
               >
                 <img class="grid-action-icon" src="/assets/rohub.svg" alt="" />
               </GridActionLink>
@@ -182,21 +200,11 @@ function openRun(event: { data: RunRow; originalEvent: Event }): void {
                 v-if="slot.data.graph"
                 class="graph-action"
                 :href="slot.data.graph"
-                :title="`Open named graph: ${slot.data.graph}`"
-                aria-label="Open named graph"
+                :title="`Knowledge graph of this result: ${slot.data.graph}`"
+                aria-label="Knowledge graph of this result"
               >
-                <i class="pi pi-share-alt" aria-hidden="true"></i>
+                <i class="pi pi-sitemap" aria-hidden="true"></i>
               </GridActionLink>
-
-              <button
-                class="grid-icon-button"
-                type="button"
-                title="Plot and values of this result"
-                aria-label="Plot and values of this result"
-                @click.stop="emit('analyze', [slot.data])"
-              >
-                <i class="pi pi-chart-line" aria-hidden="true"></i>
-              </button>
               <button
                 v-if="slot.data.has_tool_parameters"
                 class="grid-icon-button"
@@ -210,30 +218,6 @@ function openRun(event: { data: RunRow; originalEvent: Event }): void {
             </div>
           </template>
         </Column>
-        <template #groupheader="slot">
-          <div class="software-group-content">
-            <span
-              v-if="styles?.get(groups.get(slot.data.software_group_key)?.name || '')"
-              class="dot"
-              :style="{
-                background: styles.get(groups.get(slot.data.software_group_key)?.name || '')?.color,
-              }"
-            ></span>
-            <a
-              v-if="groups.get(slot.data.software_group_key)?.url"
-              :href="groups.get(slot.data.software_group_key)?.url || undefined"
-              target="_blank"
-              rel="noopener noreferrer"
-              @click.stop
-              >{{ groups.get(slot.data.software_group_key)?.name }}</a
-            >
-            <span v-else>{{ groups.get(slot.data.software_group_key)?.name }}</span>
-            <span class="software-group-count"
-              >{{ groups.get(slot.data.software_group_key)?.count }}
-              {{ groups.get(slot.data.software_group_key)?.count === 1 ? 'run' : 'runs' }}</span
-            >
-          </div>
-        </template>
         <template #empty>
           <span :class="{ error }" :role="error ? 'alert' : undefined">{{ emptyMessage }}</span>
         </template>

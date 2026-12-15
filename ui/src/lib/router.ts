@@ -7,9 +7,50 @@ export type Route =
   | { name: 'benchmark'; benchmarkUrl: string }
   | { name: 'compare'; runIds: string[]; tab?: CompareTab };
 
-export type CompareTab = 'plot' | 'values' | 'details';
-
-const TABS: CompareTab[] = ['plot', 'values', 'details'];
+/** The comparison's pages: three groups, each with its own pages, as in the mockup. */
+export type DetailsSection =
+  'setup' | 'reference' | 'metrics' | 'software' | 'provenance' | 'remarks';
+export type CompareTab = DetailsSection | 'plot' | 'values';
+export const COMPARE_GROUPS: {
+  key: string;
+  label: string;
+  pages: { tab: CompareTab; label: string }[];
+}[] = [
+  {
+    key: 'benchmark',
+    label: 'Benchmark',
+    pages: [
+      { tab: 'setup', label: 'Setup' },
+      { tab: 'reference', label: 'Reference solution' },
+      { tab: 'metrics', label: 'Comparison metrics' },
+    ],
+  },
+  {
+    key: 'results',
+    label: 'Results',
+    pages: [
+      { tab: 'plot', label: 'Plot' },
+      { tab: 'values', label: 'All values' },
+    ],
+  },
+  {
+    key: 'software',
+    label: 'Software & provenance',
+    pages: [
+      { tab: 'software', label: 'Software and methods' },
+      { tab: 'provenance', label: 'Provenance' },
+      { tab: 'remarks', label: 'Submitter remarks' },
+    ],
+  },
+];
+const TABS: CompareTab[] = COMPARE_GROUPS.flatMap((group) => group.pages.map((page) => page.tab));
+// Older addresses.
+const OLD_TABS: Record<string, CompareTab> = {
+  plots: 'plot',
+  data: 'values',
+  details: 'setup',
+  overview: 'setup',
+};
 
 function parse(hash: string): Route {
   const [path, search = ''] = hash.replace(/^#\/?/, '').split('?');
@@ -24,7 +65,10 @@ function parse(hash: string): Route {
       return {
         name: 'compare',
         runIds,
-        tab: TABS.find((tab) => tab === params.get('tab')) || 'plot',
+        tab:
+          TABS.find((tab) => tab === params.get('tab')) ||
+          OLD_TABS[params.get('tab') || ''] ||
+          'setup',
       };
   }
   return { name: 'home' };
@@ -43,7 +87,7 @@ export function href(route: Route): string {
   }
   if (route.name === 'compare') {
     route.runIds.forEach((id) => params.append('run', id));
-    if (route.tab && route.tab !== 'plot') params.set('tab', route.tab);
+    if (route.tab && route.tab !== 'setup') params.set('tab', route.tab);
     return `#/compare?${params}`;
   }
   return '#/';

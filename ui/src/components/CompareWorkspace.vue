@@ -2,24 +2,19 @@
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import Menu from 'primevue/menu';
-import Tabs from 'primevue/tabs';
-import TabList from 'primevue/tablist';
-import Tab from 'primevue/tab';
-import TabPanels from 'primevue/tabpanels';
-import TabPanel from 'primevue/tabpanel';
 import ProgressSpinner from 'primevue/progressspinner';
 import type { Run } from '../lib/models';
 import type { AnalysisRow, RunAnalysisData, SheetSnapshot } from '../lib/analysis';
 import { loadAnalysis } from '../lib/analysis';
 import { api } from '../lib/api';
 import { exportAnalysisCsv, exportAnalysisJson } from '../lib/exportCsv';
-import { href, type CompareTab } from '../lib/router';
+import { COMPARE_GROUPS, href, type CompareTab, type DetailsSection } from '../lib/router';
 import { softwareName, softwareStyles } from '../lib/softwareStyle';
 import type { BenchmarkRef } from '../lib/provenance';
 import ComparisonPlot from './ComparisonPlot.vue';
 import RunQueriesDialog from './RunQueriesDialog.vue';
 import PlatformDetails from './PlatformDetails.vue';
-import BenchmarkTags from './BenchmarkTags.vue';
+import { benchmarkPart, type PlatformMetadata } from '../lib/platform';
 const ValuesSpreadsheet = defineAsyncComponent(() => import('./ValuesSpreadsheet.vue'));
 
 const props = defineProps<{
@@ -35,9 +30,16 @@ const emit = defineEmits<{ 'update:tab': [tab: CompareTab] }>();
 // Each tab has its own address, so links and the back button return to it.
 const tab = computed({
   get: () => props.tab,
-  set: (value: string | number) =>
-    emit('update:tab', value === 'values' || value === 'details' ? value : 'plot'),
+  set: (value: CompareTab) => emit('update:tab', value),
 });
+const group = computed(
+  () =>
+    COMPARE_GROUPS.find((item) => item.pages.some((page) => page.tab === tab.value)) ||
+    COMPARE_GROUPS[0],
+);
+const detailsSection = computed(() =>
+  tab.value === 'plot' || tab.value === 'values' ? null : (tab.value as DetailsSection),
+);
 const queryVisible = ref(false);
 const queriesDialog = ref<InstanceType<typeof RunQueriesDialog> | null>(null);
 const analysisLoading = ref(false);
@@ -139,6 +141,27 @@ watch(
   { immediate: true },
 );
 
+// Metadata of the compared results (the metadata files in their RO-Crates on RoHub).
+const platformByRun = ref(new Map<string, PlatformMetadata>());
+const platformPart = computed(() => benchmarkPart(props.runs, platformByRun.value));
+let platformRequest = 0;
+watch(
+  () => props.runs.map((run) => run.run_id).join('\n'),
+  async () => {
+    const current = ++platformRequest;
+    const results = await Promise.allSettled(
+      props.runs.map((run) => api.platformMetadata(run.run_id)),
+    );
+    if (current !== platformRequest) return;
+    const found = new Map<string, PlatformMetadata>();
+    results.forEach((result, index) => {
+      if (result.status === 'fulfilled') found.set(props.runs[index].run_id, result.value);
+    });
+    platformByRun.value = found;
+  },
+  { immediate: true },
+);
+
 function exportCsv(): void {
   if (analysis.value) exportAnalysisCsv(analysis.value, displayColumns.value, filteredRows.value);
 }
@@ -226,7 +249,6 @@ const downloadItems = computed(() => [
         />
       </div>
     </div>
-    <BenchmarkTags v-if="benchmark.url" :benchmark-url="benchmark.url" />
     <p class="runs-meta">{{ summary }}</p>
     <ul class="ws-software" aria-label="Compared results">
       <li v-for="item in software" :key="item.key">
@@ -249,16 +271,37 @@ const downloadItems = computed(() => [
     <p>Running SPARQL queries…</p>
   </div>
   <p v-else-if="analysisError" class="analysis-state error">{{ analysisError }}</p>
-  <Tabs v-else-if="analysis" v-model:value="tab" class="ws-tabs">
-    <TabList
-      ><Tab value="plot"><i class="pi pi-chart-line" aria-hidden="true"></i>Plot</Tab
-      ><Tab value="values"><i class="pi pi-table" aria-hidden="true"></i>All values</Tab
-      ><Tab value="details"
-        ><i class="pi pi-info-circle" aria-hidden="true"></i>Details</Tab
-      ></TabList
-    >
-    <TabPanels>
-      <TabPanel value="plot">
+  <div v-else-if="analysis" class="cmp">
+    <nav id="rail" aria-label="Comparison pages">
+      <div class="cmp-tabs" role="tablist">
+        <button
+          v-for="item in COMPARE_GROUPS"
+          :key="item.key"
+          type="button"
+          role="tab"
+          class="ri"
+          :aria-selected="item.key === group.key"
+          :aria-current="item.key === group.key"
+          @click="tab = item.pages[0].tab"
+        >
+          {{ item.label }}
+        </button>
+      </div>
+      <div class="cmp-sub" :aria-label="`Pages in ${group.label}`">
+        <button
+          v-for="page in group.pages"
+          :key="page.tab"
+          type="button"
+          class="si"
+          :aria-current="page.tab === tab"
+          @click="tab = page.tab"
+        >
+          {{ page.label }}
+        </button>
+      </div>
+    </nav>
+    <div class="cmp-page">
+      <div v-if="tab === 'plot'">
         <ComparisonPlot
           v-if="plotData"
           ref="plotView"
@@ -272,14 +315,8 @@ const downloadItems = computed(() => [
           :retrieved="retrieved"
           :units="units"
         />
-      </TabPanel>
-      <TabPanel value="values" class="values-tab">
-        <div class="values-head">
-          <h2>All values</h2>
-          <p class="sec-desc">
-            Every observation of the compared results; filters here carry over to the plot.
-          </p>
-        </div>
+      </div>
+      <div v-else-if="tab === 'values'" class="values-tab">
         <div class="values-bar">
           <div class="spreadsheet-legend" aria-label="Column colours">
             <span class="spreadsheet-legend-item parameter"
@@ -301,12 +338,19 @@ const downloadItems = computed(() => [
           Spreadsheet with sorting, filtering and formulas. Edits and filters carry over to the plot
           and to the CSV export.
         </p>
-      </TabPanel>
-      <TabPanel value="details">
-        <PlatformDetails :runs="runs" :styles="styles" :benchmark="benchmark" />
-      </TabPanel>
-    </TabPanels>
-  </Tabs>
+      </div>
+      <PlatformDetails
+        v-else-if="detailsSection"
+        :section="detailsSection"
+        :runs="runs"
+        :styles="styles"
+        :part="platformPart"
+        :by-run="platformByRun"
+        :fallback-title="benchmark.title"
+        :fallback-version="benchmark.version"
+      />
+    </div>
+  </div>
 
   <RunQueriesDialog ref="queriesDialog" v-model:visible="queryVisible" :analysis="analysis" />
 </template>

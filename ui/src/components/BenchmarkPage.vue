@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import BenchmarkTags from './BenchmarkTags.vue';
 import { computed } from 'vue';
 import { siJupyter } from 'simple-icons';
 import PublishedRuns from './PublishedRuns.vue';
@@ -53,7 +52,6 @@ const notebook = computed(() => jupyterUrl(repo.value));
         <h1>
           {{ title }} <span v-if="benchmark?.version" class="ver">v{{ benchmark.version }}</span>
         </h1>
-        <BenchmarkTags :benchmark-url="benchmarkUrl" />
         <p class="runs-meta">
           <span
             >{{ benchmarkRuns.length }}

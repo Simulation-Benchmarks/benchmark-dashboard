@@ -233,3 +233,77 @@ h4 {
     transform: translateY(-6px) scale(0.985);
   }
 }
+
+/* Table of tags */
+.help-tags-wrap {
+  overflow-x: auto;
+  margin-top: 10px;
+}
+.help-tags {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--line);
+  font-size: 14px;
+}
+.help-tags th,
+.help-tags td {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+}
+.help-tags thead th {
+  font-size: 13px;
+  color: var(--muted);
+}
+.help-tags tr.tg-cat th {
+  background: var(--soft);
+  font-size: 13px;
+  font-weight: 700;
+}
+.help-tags .tg-about {
+  margin-left: 8px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.help-tags td:last-child {
+  color: var(--muted);
+}
+.help-tags tr.on td,
+.help-tags tr.on th {
+  background: color-mix(in srgb, var(--t1) 16%, var(--surface));
+}
+.help-tags .tag,
+.help-tags .vv {
+  display: inline-flex;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.help-tags .tag {
+  --c: var(--t5);
+  color: color-mix(in srgb, var(--c) 88%, var(--text));
+  background: color-mix(in srgb, var(--c) 18%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+}
+.help-tags .vv {
+  --c: var(--t1);
+  color: #fff;
+  background: var(--c);
+}
+.help-tags .vv-val {
+  --c: var(--t3);
+}
+.help-tags .tag-field {
+  --c: var(--t1);
+}
+.help-tags .tag-model {
+  --c: var(--t2);
+}
+.help-tags .tag-regime {
+  --c: var(--tg-teal);
+}
+.help-tags .tag-study {
+  --c: var(--t3);
+}

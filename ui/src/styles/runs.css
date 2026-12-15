@@ -1,0 +1,21 @@
+/* Published results table */
+.runs-grid .run-software {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.runs-grid .run-software .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+}
+.runs-grid .run-software a {
+  color: var(--text);
+  text-decoration: none;
+}
+.runs-grid .run-software a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}

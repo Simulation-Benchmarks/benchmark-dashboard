@@ -77,7 +77,7 @@ onMounted(() => void load());
         :href="href({ name: 'about' })"
         >About</a
       >
-      <DashboardHelp />
+      <DashboardHelp :benchmarks="benchmarks" />
       <label class="theme-switch">
         <i class="pi" :class="dark ? 'pi-moon' : 'pi-sun'" aria-hidden="true"></i>
         <ToggleSwitch
@@ -124,7 +124,7 @@ onMounted(() => void load());
       :runs="compareRuns"
       :all-runs="runs"
       :requested="route.runIds.length"
-      :tab="route.tab || 'plot'"
+      :tab="route.tab || 'setup'"
       @update:tab="navigate({ name: 'compare', runIds: route.runIds, tab: $event }, true)"
       :loading="runsLoading"
       :error="runsError"
