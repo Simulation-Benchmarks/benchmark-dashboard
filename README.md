@@ -220,3 +220,14 @@ Build the production UI with:
 ```bash
 npm --prefix ui run build
 ```
+
+
+## Platform metadata of a run
+
+`GET /api/platform-metadata?run_id=<run IRI>` returns the benchmark fields
+and the software's metadata (method, solver, environment, ...) from the run's
+RO-Crate: the JSON-LD files with a `platformMetadata` block that
+semantic-benchmark copies into `metadata/` when the run's main profile lists
+them under `metadata-files` (written by benchmantic). The crate is exported
+from RoHub once per run and kept in memory. Runs without such files give
+empty `benchmark` and `implementations`.

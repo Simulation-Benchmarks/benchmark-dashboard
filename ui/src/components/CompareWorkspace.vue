@@ -18,6 +18,8 @@ import { softwareName, softwareStyles } from '../lib/softwareStyle';
 import type { BenchmarkRef } from '../lib/provenance';
 import ComparisonPlot from './ComparisonPlot.vue';
 import RunQueriesDialog from './RunQueriesDialog.vue';
+import PlatformDetails from './PlatformDetails.vue';
+import BenchmarkTags from './BenchmarkTags.vue';
 const ValuesSpreadsheet = defineAsyncComponent(() => import('./ValuesSpreadsheet.vue'));
 
 const props = defineProps<{
@@ -33,7 +35,8 @@ const emit = defineEmits<{ 'update:tab': [tab: CompareTab] }>();
 // Each tab has its own address, so links and the back button return to it.
 const tab = computed({
   get: () => props.tab,
-  set: (value: string | number) => emit('update:tab', value === 'values' ? 'values' : 'plot'),
+  set: (value: string | number) =>
+    emit('update:tab', value === 'values' || value === 'details' ? value : 'plot'),
 });
 const queryVisible = ref(false);
 const queriesDialog = ref<InstanceType<typeof RunQueriesDialog> | null>(null);
@@ -223,6 +226,7 @@ const downloadItems = computed(() => [
         />
       </div>
     </div>
+    <BenchmarkTags v-if="benchmark.url" :benchmark-url="benchmark.url" />
     <p class="runs-meta">{{ summary }}</p>
     <ul class="ws-software" aria-label="Compared results">
       <li v-for="item in software" :key="item.key">
@@ -248,7 +252,10 @@ const downloadItems = computed(() => [
   <Tabs v-else-if="analysis" v-model:value="tab" class="ws-tabs">
     <TabList
       ><Tab value="plot"><i class="pi pi-chart-line" aria-hidden="true"></i>Plot</Tab
-      ><Tab value="values"><i class="pi pi-table" aria-hidden="true"></i>All values</Tab></TabList
+      ><Tab value="values"><i class="pi pi-table" aria-hidden="true"></i>All values</Tab
+      ><Tab value="details"
+        ><i class="pi pi-info-circle" aria-hidden="true"></i>Details</Tab
+      ></TabList
     >
     <TabPanels>
       <TabPanel value="plot">
@@ -294,6 +301,9 @@ const downloadItems = computed(() => [
           Spreadsheet with sorting, filtering and formulas. Edits and filters carry over to the plot
           and to the CSV export.
         </p>
+      </TabPanel>
+      <TabPanel value="details">
+        <PlatformDetails :runs="runs" :styles="styles" :benchmark="benchmark" />
       </TabPanel>
     </TabPanels>
   </Tabs>

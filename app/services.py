@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -426,3 +427,130 @@ def load_benchmarks(*, force: bool = False) -> list[dict[str, Any]]:
         )
         _benchmarks_cache = (time.monotonic(), result)
         return result
+
+
+# --- metadata for the validation platform (written by benchmantic) ----------
+#
+# A run's RO-Crate may hold JSON-LD files whose root entity "./" carries a
+# `platformMetadata` block (semantic-benchmark copies the files a main
+# profile lists under `metadata-files` into `metadata/`). The general file
+# (scope "benchmark") holds the benchmark's fields; each software's file
+# (scope "implementation") holds that software's method, solver, ...
+
+PLATFORM_PROPERTY = "platformMetadata"
+
+
+def _platform_block(document: Any) -> dict[str, Any] | None:
+    """Return the platformMetadata block of a dataset JSON-LD document."""
+    if not isinstance(document, dict):
+        return None
+    nodes = document.get("@graph")
+    nodes = nodes if isinstance(nodes, list) else [document]
+    for node in nodes:
+        if not isinstance(node, dict) or node.get("@id") != "./":
+            continue
+        for key, block in node.items():
+            if key == PLATFORM_PROPERTY or key.endswith(("/" + PLATFORM_PROPERTY, ":" + PLATFORM_PROPERTY)):
+                if isinstance(block, dict) and "@value" in block:
+                    block = block["@value"]
+                if isinstance(block, str):
+                    try:
+                        block = json.loads(block)
+                    except ValueError:
+                        return None
+                return block if isinstance(block, dict) else None
+    return None
+
+
+def _public(value: Any) -> Any:
+    """Drop benchmantic's bookkeeping (keys starting with "_")."""
+    if isinstance(value, dict):
+        return {k: _public(v) for k, v in value.items() if not str(k).startswith("_")}
+    if isinstance(value, list):
+        return [_public(v) for v in value]
+    return value
+
+
+def collect_platform_metadata(directory: Path) -> dict[str, Any]:
+    """Read every platform metadata file below `directory` (an unpacked
+    RO-Crate) and combine them: the benchmark part and one entry per
+    software implementation."""
+    benchmark: dict[str, Any] = {}
+    implementations: dict[str, Any] = {}
+    files: list[str] = []
+    for path in sorted(directory.rglob("*.json*")):
+        if path.name == "ro-crate-metadata.json" or path.suffix not in (".json", ".jsonld"):
+            continue
+        try:
+            block = _platform_block(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, UnicodeDecodeError, ValueError):
+            continue
+        if not block:
+            continue
+        files.append(path.relative_to(directory).as_posix())
+        for name, impl in (block.get("implementations") or {}).items():
+            implementations.setdefault(name, {}).update(_public(impl))
+        for key, value in block.items():
+            if key in ("implementations", "implementationFiles", "scope") or key.startswith("_"):
+                continue
+            if isinstance(value, dict) and isinstance(benchmark.get(key), dict):
+                benchmark[key].update(_public(value))
+            else:
+                benchmark.setdefault(key, _public(value))
+    return {"benchmark": benchmark, "implementations": implementations, "files": files}
+
+
+@lru_cache(maxsize=64)
+def _run_platform_metadata(run_id: str) -> dict[str, Any]:
+    username = os.getenv("ROHUB_USERNAME")
+    password = os.getenv("ROHUB_PASSWORD")
+    if not username or not password:
+        raise UpstreamError(
+            "ROHUB_USERNAME and ROHUB_PASSWORD are required to load run metadata"
+        )
+    from semantic_benchmark.rohub import download_benchmark_resources
+
+    identifier = _benchmark_uuid(run_id)  # the run is a research object too
+    try:
+        with tempfile.TemporaryDirectory(prefix="run-crate-") as directory:
+            download_benchmark_resources(
+                identifier,
+                username=username,
+                password=password,
+                path=directory,
+                use_production_rohub=True,
+            )
+            return collect_platform_metadata(Path(directory))
+    except Exception as error:
+        raise UpstreamError(f"Could not load the RO-Crate of run {identifier}") from error
+
+
+def load_platform_metadata(run_id: str) -> dict[str, Any]:
+    """Platform metadata of one published run: benchmark fields and the
+    run's software (method, solver, environment, ...). Empty parts when the
+    run's crate has no metadata files (runs from before this was added)."""
+    run = next((item for item in load_runs() if item.get("run_id") == run_id), None)
+    if run is None:
+        raise RunNotFoundError(f"Published run not found: {run_id}")
+    return {"run_id": run_id, **_run_platform_metadata(run_id)}
+
+
+def load_benchmark_platform_metadata(benchmark_url: str, tries: int = 3) -> dict[str, Any]:
+    """The benchmark part of the platform metadata, for pages that show a
+    benchmark before any result is chosen (tags, setup). Taken from the
+    newest published runs of that benchmark (at most `tries`) that carry
+    metadata files; empty when none does."""
+    runs = sorted(
+        (item for item in load_runs() if item.get("benchmark_url") == benchmark_url),
+        key=lambda item: item.get("datePublished") or "",
+        reverse=True,
+    )
+    for run in runs[:tries]:
+        try:
+            metadata = _run_platform_metadata(run["run_id"])
+        except UpstreamError:
+            continue
+        if metadata.get("benchmark"):
+            return {"benchmark_url": benchmark_url, "run_id": run["run_id"],
+                    "benchmark": metadata["benchmark"]}
+    return {"benchmark_url": benchmark_url, "run_id": None, "benchmark": {}}

@@ -7,7 +7,9 @@ export type Route =
   | { name: 'benchmark'; benchmarkUrl: string }
   | { name: 'compare'; runIds: string[]; tab?: CompareTab };
 
-export type CompareTab = 'plot' | 'values';
+export type CompareTab = 'plot' | 'values' | 'details';
+
+const TABS: CompareTab[] = ['plot', 'values', 'details'];
 
 function parse(hash: string): Route {
   const [path, search = ''] = hash.replace(/^#\/?/, '').split('?');
@@ -19,7 +21,11 @@ function parse(hash: string): Route {
   if (path === 'compare') {
     const runIds = params.getAll('run').filter(Boolean);
     if (runIds.length)
-      return { name: 'compare', runIds, tab: params.get('tab') === 'values' ? 'values' : 'plot' };
+      return {
+        name: 'compare',
+        runIds,
+        tab: TABS.find((tab) => tab === params.get('tab')) || 'plot',
+      };
   }
   return { name: 'home' };
 }
@@ -37,7 +43,7 @@ export function href(route: Route): string {
   }
   if (route.name === 'compare') {
     route.runIds.forEach((id) => params.append('run', id));
-    if (route.tab === 'values') params.set('tab', 'values');
+    if (route.tab && route.tab !== 'plot') params.set('tab', route.tab);
     return `#/compare?${params}`;
   }
   return '#/';

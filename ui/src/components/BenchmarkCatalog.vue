@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BenchmarkTags from './BenchmarkTags.vue';
 import { computed, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import ProgressSpinner from 'primevue/progressspinner';
@@ -179,6 +180,7 @@ const repoLabel = (url: string | null) =>
               </td>
               <td>
                 <a class="bench-name" :href="openHref(latest(group))">{{ group.key }}</a>
+                <BenchmarkTags :benchmark-url="latest(group).benchmark_url" small />
                 <p v-if="latest(group).description" class="bench-desc">
                   {{ latest(group).description }}
                 </p>

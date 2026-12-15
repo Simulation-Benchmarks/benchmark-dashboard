@@ -5,6 +5,8 @@ from .services import (
     UpstreamError,
     load_benchmark_metadata,
     load_benchmarks,
+    load_benchmark_platform_metadata,
+    load_platform_metadata,
     clear_sparql_log,
     load_run_metadata,
     load_tool_parameters,
@@ -88,3 +90,22 @@ def recent_sparql_log():
 @app.delete("/api/sparql-log", status_code=204)
 def delete_sparql_log():
     clear_sparql_log()
+
+
+@app.get("/api/platform-metadata")
+def platform_metadata(run_id: str = Query(..., description="Published run IRI")):
+    """Benchmark and software metadata from the run's RO-Crate (metadata/ files)."""
+    try:
+        return load_platform_metadata(run_id)
+    except RunNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except UpstreamError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+
+
+@app.get("/api/benchmark-platform-metadata")
+def benchmark_platform_metadata(
+    benchmark_url: str = Query(..., description="Benchmark RoHub URL"),
+):
+    """Benchmark fields (tags, setup, metrics) from the newest results with metadata."""
+    return load_benchmark_platform_metadata(benchmark_url)

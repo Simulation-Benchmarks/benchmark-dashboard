@@ -6,6 +6,7 @@ import type {
   SparqlEntry,
   ToolParameter,
 } from './models';
+import type { BenchmarkPlatform, PlatformMetadata } from './platform';
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, options);
@@ -31,7 +32,24 @@ function cachedMetadata(key: string, path: string): Promise<BenchmarkMetadata> {
   return pending;
 }
 
+const platformCache = new Map<string, Promise<BenchmarkPlatform>>();
+
+function cachedPlatform(url: string): Promise<BenchmarkPlatform> {
+  let pending = platformCache.get(url);
+  if (!pending) {
+    pending = request<BenchmarkPlatform>(
+      `/api/benchmark-platform-metadata?benchmark_url=${encodeURIComponent(url)}`,
+    ).catch((error) => {
+      platformCache.delete(url);
+      throw error;
+    });
+    platformCache.set(url, pending);
+  }
+  return pending;
+}
+
 export const api = {
+  benchmarkPlatform: (url: string) => cachedPlatform(url),
   benchmarks: (refresh = false) =>
     request<{ items: Benchmark[]; count: number }>(
       `/api/benchmarks${refresh ? '?refresh=true' : ''}`,
@@ -44,6 +62,8 @@ export const api = {
     cachedMetadata(url, `/api/benchmark-metadata?benchmark_url=${encodeURIComponent(url)}`),
   toolParameters: (runId: string) =>
     request<{ items: ToolParameter[] }>(`/api/tool-parameters?run_id=${encodeURIComponent(runId)}`),
+  platformMetadata: (runId: string) =>
+    request<PlatformMetadata>(`/api/platform-metadata?run_id=${encodeURIComponent(runId)}`),
   sparqlLog: () => request<{ items: SparqlEntry[]; count: number }>('/api/sparql-log'),
   clearSparqlLog: () => request<void>('/api/sparql-log', { method: 'DELETE' }),
 };
