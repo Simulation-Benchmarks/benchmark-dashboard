@@ -42,6 +42,13 @@ const columns = computed(() =>
 );
 type Column = (typeof columns.value)[number];
 const impl = (column: Column, key: string): PlatformValue => column.impl?.[key];
+// Tool-specific settings: "aspect: value" per row.
+function settingsText(value: PlatformValue): PlatformValue {
+  const list = rows(value);
+  return list.length
+    ? list.map((row) => `${text(row.aspect)}: ${text(row.value)}`).join('; ')
+    : null;
+}
 
 function isUrl(value: PlatformValue): value is string {
   return typeof value === 'string' && /^https?:\/\//.test(value);
@@ -57,10 +64,10 @@ const softwareRows: [label: string, value: (column: Column) => PlatformValue, ch
   ['Implementation', (column) => impl(column, 'implementation_type'), true],
   ['Repository', (column) => impl(column, 'software_repository')],
   ['Discretization', (column) => impl(column, 'discretization')],
-  ['Nonlinear solver', () => null],
-  ['Linear solver', () => null],
-  ['Stopping rule', () => null],
-  ['Tool-specific settings', () => null],
+  ['Nonlinear solver', (column) => impl(column, 'nonlinear_solver')],
+  ['Linear solver', (column) => impl(column, 'linear_solver')],
+  ['Stopping rule', (column) => impl(column, 'stopping_rule')],
+  ['Tool-specific settings', (column) => settingsText(impl(column, 'settings'))],
 ];
 </script>
 
@@ -76,7 +83,11 @@ const softwareRows: [label: string, value: (column: Column) => PlatformValue, ch
             <div class="geo-ph" style="min-height: 260px" role="img" aria-label="Geometry">
               <i class="pi pi-image" aria-hidden="true"></i><span>Geometry</span>
             </div>
-            <figcaption>Figure 1.</figcaption>
+            <figcaption>
+              Figure 1.<template v-if="!isEmpty(field('geometry_caption'))">
+                {{ text(field('geometry_caption')) }}</template
+              >
+            </figcaption>
           </figure>
           <div class="col">
             <h3 style="margin: 0">Domain</h3>
@@ -86,6 +97,10 @@ const softwareRows: [label: string, value: (column: Column) => PlatformValue, ch
             <div class="tbl">
               <table>
                 <tbody>
+                  <tr v-for="(row, index) in table('domain_quantities')" :key="index">
+                    <th>{{ show(row.name) }}</th>
+                    <td class="num">{{ show(row.value) }} {{ unitText(row.unit) }}</td>
+                  </tr>
                   <tr>
                     <th>Coordinates</th>
                     <td class="num">{{ show(field('dimension')) }}</td>
@@ -169,6 +184,7 @@ const softwareRows: [label: string, value: (column: Column) => PlatformValue, ch
         </div>
 
         <h3>Numerical parameters</h3>
+        <p class="small">{{ show(field('configuration_notes')) }}</p>
         <div class="tbl">
           <table>
             <thead>

@@ -5,7 +5,14 @@ import Button from 'primevue/button';
 import { guideOpen as visible, guideTag, tagSlug } from '../lib/guide';
 import { api } from '../lib/api';
 import type { Benchmark } from '../lib/models';
-import { TAG_KINDS, benchmarkTags, isEmpty, tagGroup, text } from '../lib/platform';
+import {
+  TAG_KINDS,
+  benchmarkTags,
+  isEmpty,
+  rows as tableRows,
+  tagGroup,
+  text,
+} from '../lib/platform';
 
 const props = defineProps<{ benchmarks?: Benchmark[] }>();
 
@@ -14,6 +21,7 @@ const props = defineProps<{ benchmarks?: Benchmark[] }>();
 interface TagRow {
   label: string;
   meaning: string;
+  link: string;
   usedIn: string[];
 }
 const tagRows = ref(new Map<string, TagRow[]>());
@@ -28,10 +36,25 @@ async function loadTags(): Promise<void> {
     const part = result.value.benchmark?.benchmark || {};
     const title = list[index].benchmark_title.replace(/\s*\(version [^)]*\)$/, '');
     const found = benchmarkTags(part).map((tag) => [tagGroup(tag.kind), tag.label]);
+    const meanings = new Map(
+      tableRows(part.tag_meanings).map((row) => [
+        text(row.tag).toLowerCase(),
+        {
+          meaning: isEmpty(row.meaning) ? '–' : text(row.meaning),
+          link: isEmpty(row.link) ? '' : text(row.link),
+        },
+      ]),
+    );
     if (!isEmpty(part.research_field)) found.push(['field', text(part.research_field)]);
     for (const [kind, label] of found) {
       const rows = byKind.get(kind) || new Map<string, TagRow>();
-      const row = rows.get(label) || { label, meaning: '–', usedIn: [] };
+      const known = meanings.get(label.toLowerCase());
+      const row = rows.get(label) || {
+        label,
+        meaning: known?.meaning || '–',
+        link: known?.link || '',
+        usedIn: [],
+      };
       if (!row.usedIn.includes(title)) row.usedIn.push(title);
       rows.set(label, row);
       byKind.set(kind, rows);
@@ -378,7 +401,12 @@ onBeforeUnmount(() => {
                 <td>
                   <span :class="tagClass(kind.kind, row.label)">{{ row.label }}</span>
                 </td>
-                <td>{{ row.meaning }}</td>
+                <td>
+                  {{ row.meaning }}
+                  <a v-if="row.link" :href="row.link" target="_blank" rel="noopener noreferrer"
+                    >Terminology</a
+                  >
+                </td>
                 <td>{{ row.usedIn.join(', ') }}</td>
               </tr>
             </template>
