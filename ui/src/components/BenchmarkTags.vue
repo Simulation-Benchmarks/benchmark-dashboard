@@ -15,9 +15,9 @@ const field = ref('');
 const loaded = ref(false);
 // Placeholders in the colours of three kinds of tag, so the design shows.
 const PLACEHOLDERS = [
-  { label: 'tag1', kind: 'model' },
-  { label: 'tag2', kind: 'regime' },
-  { label: 'tag3', kind: 'study' },
+  { label: 'tag1', full: 'tag1', kind: 'model' },
+  { label: 'tag2', full: 'tag2', kind: 'regime' },
+  { label: 'tag3', full: 'tag3', kind: 'study' },
 ];
 function open(event: Event, target: string): void {
   event.stopPropagation();
@@ -53,7 +53,7 @@ watch(
       <button
         type="button"
         :class="tag.kind.startsWith('vv') ? ['vv', tag.kind] : ['tag', `tag-${tag.kind}`]"
-        :title="`${tag.label}: what it means, in the user guide`"
+        :title="`${tag.full}: what it means, in the user guide`"
         @click="open($event, `${tagGroup(tag.kind)}:${tag.label}`)"
       >
         {{ tag.label }}

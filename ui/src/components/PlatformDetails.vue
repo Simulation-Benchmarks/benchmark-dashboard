@@ -4,12 +4,17 @@
 // metadata files in each result's RO-Crate) and the published result itself;
 // a field without such data shows a dash.
 import { computed } from 'vue';
+import { texBlock, texCell, texInline, texText } from '../lib/math';
 import type { DetailsSection } from '../lib/router';
 import type { Run } from '../lib/models';
 import { softwareName, type SoftwareStyle } from '../lib/softwareStyle';
+import GeometryFigure from './GeometryFigure.vue';
+import ReferenceProfiles from './ReferenceProfiles.vue';
 import {
   implementationOf,
   isEmpty,
+  profilesOf,
+  referenceTitle,
   rows,
   show,
   text,
@@ -30,6 +35,7 @@ const props = defineProps<{
 }>();
 
 const field = (key: string) => props.part[key];
+const profiles = computed(() => profilesOf(props.part.reference_profiles));
 const table = (key: string) => rows(props.part[key]);
 
 const columns = computed(() =>
@@ -50,6 +56,13 @@ function settingsText(value: PlatformValue): PlatformValue {
     : null;
 }
 
+// Text that may hold $…$ formulas; a dash when the metadata has none.
+const observedOrder = texInline(
+  String.raw`p = \log_2\left(e_{\text{coarse}} / e_{\text{fine}}\right)`,
+);
+function mathText(value: PlatformValue): string {
+  return isEmpty(value) ? '–' : texText(text(value));
+}
 function isUrl(value: PlatformValue): value is string {
   return typeof value === 'string' && /^https?:\/\//.test(value);
 }
@@ -77,12 +90,15 @@ const softwareRows: [label: string, value: (column: Column) => PlatformValue, ch
       <!-- 1 Setup -->
       <section v-if="section === 'setup'" id="g-case" class="card">
         <h2><span class="n">1</span>Setup</h2>
-        <p>{{ show(field('domain')) }}</p>
+        <p v-html="mathText(field('domain'))"></p>
         <div class="r-two">
           <figure>
-            <div class="geo-ph" style="min-height: 260px" role="img" aria-label="Geometry">
-              <i class="pi pi-image" aria-hidden="true"></i><span>Geometry</span>
-            </div>
+            <GeometryFigure
+              :part="props.part"
+              :benchmark-url="props.runs[0]?.benchmark_url"
+              :caption="isEmpty(field('geometry_caption')) ? '' : text(field('geometry_caption'))"
+              box-class="geo-ph"
+            />
             <figcaption>
               Figure 1.<template v-if="!isEmpty(field('geometry_caption'))">
                 {{ text(field('geometry_caption')) }}</template
@@ -169,12 +185,17 @@ const softwareRows: [label: string, value: (column: Column) => PlatformValue, ch
                 <tbody>
                   <template v-if="table('derived_quantities').length">
                     <tr v-for="(row, index) in table('derived_quantities')" :key="index">
-                      <th>{{ show(row.name) }}</th>
-                      <td class="num">{{ show(row.value) }}</td>
+                      <th v-html="mathText(row.name)"></th>
+                      <td
+                        class="tex"
+                        v-html="isEmpty(row.formula) ? '–' : texCell(text(row.formula))"
+                      ></td>
+                      <td class="num" v-html="mathText(row.value)"></td>
                     </tr>
                   </template>
                   <tr v-else>
                     <th>–</th>
+                    <td>–</td>
                     <td class="num">–</td>
                   </tr>
                 </tbody>
@@ -184,7 +205,7 @@ const softwareRows: [label: string, value: (column: Column) => PlatformValue, ch
         </div>
 
         <h3>Numerical parameters</h3>
-        <p class="small">{{ show(field('configuration_notes')) }}</p>
+        <p class="small" v-html="mathText(field('configuration_notes'))"></p>
         <div class="tbl">
           <table>
             <thead>
@@ -237,11 +258,39 @@ const softwareRows: [label: string, value: (column: Column) => PlatformValue, ch
         </div>
       </section>
 
-      <!-- 2 Reference solution -->
+      <!-- 2 Reference solution (its title from the kind of reference: Exact solution, ...) -->
       <section v-if="section === 'reference'" id="g-ref" class="card">
-        <h2><span class="n">2</span>Reference solution</h2>
-        <p>{{ show(field('reference_solution')) }}</p>
-        <div class="eq">{{ show(field('reference_equations')) }}</div>
+        <h2><span class="n">2</span>{{ referenceTitle(props.part) }}</h2>
+        <p
+          v-html="
+            mathText(
+              isEmpty(field('reference_description'))
+                ? field('reference_solution')
+                : field('reference_description'),
+            )
+          "
+        ></p>
+        <div
+          v-if="!isEmpty(field('reference_equations'))"
+          class="eq tex big"
+          v-html="texBlock(text(field('reference_equations')))"
+        ></div>
+        <div v-else class="eq">–</div>
+        <div class="r-two">
+          <figure>
+            <ReferenceProfiles v-if="profiles" :profiles="profiles" />
+            <div v-else class="eq">–</div>
+          </figure>
+          <div class="col">
+            <h3 style="margin: 0">Reading the profiles</h3>
+            <p v-html="mathText(field('reference_profile_notes'))"></p>
+            <p
+              v-if="!isEmpty(field('reference_validity'))"
+              class="small"
+              v-html="mathText(field('reference_validity'))"
+            ></p>
+          </div>
+        </div>
       </section>
 
       <!-- 3 Comparison metrics -->
@@ -269,7 +318,12 @@ const softwareRows: [label: string, value: (column: Column) => PlatformValue, ch
                       isEmpty(row.description) ? '–' : text(row.description)
                     }}</span>
                   </td>
-                  <td>{{ show(row.formula) }}</td>
+                  <td
+                    v-if="!isEmpty(row.formula)"
+                    class="tex"
+                    v-html="texCell(text(row.formula))"
+                  ></td>
+                  <td v-else>–</td>
                   <td>{{ show(row.ideal_value) }}</td>
                   <td class="num">{{ row.unit ? unit(row.unit) : '–' }}</td>
                 </tr>
@@ -285,8 +339,8 @@ const softwareRows: [label: string, value: (column: Column) => PlatformValue, ch
         </div>
         <h3>How the errors are measured</h3>
         <ul class="plain">
-          <li>{{ show(field('error_notes')) }}</li>
-          <li>Observed order between two levels: log₂(e<sub>coarse</sub>/e<sub>fine</sub>).</li>
+          <li v-html="mathText(field('error_notes'))"></li>
+          <li>Observed order between two levels: <span v-html="observedOrder"></span></li>
         </ul>
       </section>
 

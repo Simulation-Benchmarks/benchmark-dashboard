@@ -202,6 +202,7 @@ publishing, credential setup, installation, and service-management commands.
 | `GET` | `/api/run-values?run_id=...` | Parameter and metric values for a run |
 | `GET` | `/api/run-metadata?run_id=...` | Lazy-load parsed benchmark metadata for a run |
 | `GET` | `/api/benchmark-metadata?benchmark_url=...` | Lazy-load parsed benchmark metadata for a benchmark |
+| `GET` | `/api/benchmark-geometry?benchmark_url=...` | The benchmark's geometry picture, from its results' RO-Crates |
 | `GET` | `/api/sparql-log` | Recent in-process SPARQL executions |
 | `DELETE` | `/api/sparql-log` | Clear the SPARQL execution log |
 
@@ -231,3 +232,29 @@ semantic-benchmark copies into `metadata/` when the run's main profile lists
 them under `metadata-files` (written by benchmantic). The crate is exported
 from RoHub once per run and kept in memory. Runs without such files give
 empty `benchmark` and `implementations`.
+
+### Geometry picture
+
+`GET /api/benchmark-geometry?benchmark_url=<benchmark IRI>` returns the
+benchmark's geometry picture. benchmantic keeps a copy of it next to the
+general metadata (`geometry_figure`: from the benchmark repository's docs, an
+openly licensed cited paper, or Wikimedia Commons), and the run profile puts
+it into each result's RO-Crate; the backend keeps it when it reads the crate.
+The page shows it with the credit from the metadata (author, license, where it
+is from). For metadata that only names the original's web address, the
+server downloads it once -- only from `upload.wikimedia.org` or
+`raw.githubusercontent.com` -- so no page loads pictures from the source. An
+SVG is sent with a Content-Security-Policy that lets it run nothing.
+
+## Caching
+
+What never changes once it is published is downloaded once and kept: a
+result's values, its metadata files and software parameters, and a benchmark
+research object's description. They are stored on disk under their RoHub IRI
+(`DASHBOARD_CACHE_DIR`, default `.cache/`; `DASHBOARD_CACHE=off` turns it
+off; deleting the folder is always safe), so a restart does not download them
+again, and the browser is told it may keep them (`Cache-Control: immutable`).
+A new run is a new research object with a new IRI, so nothing goes stale. Only
+the lists of benchmarks and results are checked again (every five minutes, or
+with Refresh). In a container, point `DASHBOARD_CACHE_DIR` at a volume to keep
+the cache across redeploys.

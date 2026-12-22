@@ -14,7 +14,7 @@ import type { BenchmarkRef } from '../lib/provenance';
 import ComparisonPlot from './ComparisonPlot.vue';
 import RunQueriesDialog from './RunQueriesDialog.vue';
 import PlatformDetails from './PlatformDetails.vue';
-import { benchmarkPart, type PlatformMetadata } from '../lib/platform';
+import { benchmarkPart, referenceTitle, type PlatformMetadata } from '../lib/platform';
 const ValuesSpreadsheet = defineAsyncComponent(() => import('./ValuesSpreadsheet.vue'));
 
 const props = defineProps<{
@@ -24,6 +24,8 @@ const props = defineProps<{
   loading: boolean;
   error: string;
   tab: CompareTab;
+  // In All values: what to highlight (parameters, metrics, configurations or column:<key>).
+  focus?: string;
 }>();
 const emit = defineEmits<{ 'update:tab': [tab: CompareTab] }>();
 
@@ -296,7 +298,7 @@ const downloadItems = computed(() => [
           :aria-current="page.tab === tab"
           @click="tab = page.tab"
         >
-          {{ page.label }}
+          {{ page.tab === 'reference' ? referenceTitle(platformPart) : page.label }}
         </button>
       </div>
     </nav>
@@ -332,7 +334,12 @@ const downloadItems = computed(() => [
           </div>
         </div>
         <div class="values-grid page-grid">
-          <ValuesSpreadsheet :data="analysis" :styles="styles" @change="sheetSnapshot = $event" />
+          <ValuesSpreadsheet
+            :data="analysis"
+            :styles="styles"
+            :focus="focus"
+            @change="sheetSnapshot = $event"
+          />
         </div>
         <p class="values-foot">
           Spreadsheet with sorting, filtering and formulas. Edits and filters carry over to the plot

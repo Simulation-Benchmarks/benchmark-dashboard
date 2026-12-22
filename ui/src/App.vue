@@ -125,6 +125,7 @@ onMounted(() => void load());
       :all-runs="runs"
       :requested="route.runIds.length"
       :tab="route.tab || 'setup'"
+      :focus="route.focus"
       @update:tab="navigate({ name: 'compare', runIds: route.runIds, tab: $event }, true)"
       :loading="runsLoading"
       :error="runsError"

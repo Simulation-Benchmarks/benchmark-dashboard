@@ -48,7 +48,29 @@ function cachedPlatform(url: string): Promise<BenchmarkPlatform> {
   return pending;
 }
 
+// The benchmark's geometry picture, as a local object URL (null when there is none).
+const geometryCache = new Map<string, Promise<string | null>>();
+
+function cachedGeometry(url: string): Promise<string | null> {
+  let pending = geometryCache.get(url);
+  if (!pending) {
+    pending = fetch(`/api/benchmark-geometry?benchmark_url=${encodeURIComponent(url)}`)
+      .then(async (response) => {
+        if (!response.ok) return null;
+        const blob = await response.blob();
+        return blob.type.startsWith('image/') ? URL.createObjectURL(blob) : null;
+      })
+      .catch(() => {
+        geometryCache.delete(url);
+        return null;
+      });
+    geometryCache.set(url, pending);
+  }
+  return pending;
+}
+
 export const api = {
+  geometry: (benchmarkUrl: string) => cachedGeometry(benchmarkUrl),
   benchmarkPlatform: (url: string) => cachedPlatform(url),
   benchmarks: (refresh = false) =>
     request<{ items: Benchmark[]; count: number }>(

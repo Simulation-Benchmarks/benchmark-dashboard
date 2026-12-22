@@ -489,3 +489,34 @@
 .cmp-page .rep {
   padding-top: 0;
 }
+
+/* Formulas set by KaTeX (LaTeX font) */
+.rep .eq.tex {
+  font-family: inherit;
+  white-space: normal;
+  padding: 14px 18px;
+}
+.rep .eq.tex .katex-display {
+  margin: 0;
+}
+.rep .katex {
+  font-size: 1.08em;
+}
+.rep .eq.tex.big {
+  padding: 22px 18px;
+}
+.rep .eq.tex.big .katex {
+  font-size: 1.45em;
+}
+.rep td.tex {
+  overflow-x: auto;
+}
+
+.rep .geo-ph.geo-img {
+  /* a definite height, so the whole picture is scaled into it, never cropped */
+  height: 360px;
+  min-height: 0;
+  border-style: solid;
+  background: #fff;
+  padding: 10px;
+}

@@ -17,6 +17,8 @@ from dotenv import load_dotenv
 
 from semantic_benchmark.rohub import build_benchmarks_query, build_published_runs_query
 
+from . import cache, geometry
+
 # Support a service-local .env file during development. Environment variables
 # supplied by the runtime (for example, Podman's --env-file) take precedence.
 load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
@@ -117,6 +119,12 @@ def _benchmark_uuid(benchmark_url: str) -> str:
 def _benchmark_metadata(
     benchmark_url: str,
 ) -> dict[str, Any]:
+    """Benchmark metadata, kept on disk: a benchmark research object does not change."""
+    return cache.stored("benchmark-metadata", benchmark_url,
+                        lambda: _download_benchmark_metadata(benchmark_url))
+
+
+def _download_benchmark_metadata(benchmark_url: str) -> dict[str, Any]:
     """Download and load benchmark metadata with semantic-benchmark."""
     username = os.getenv("ROHUB_USERNAME")
     password = os.getenv("ROHUB_PASSWORD")
@@ -229,7 +237,17 @@ def _json_value(value: Any) -> str | int | float | bool | None:
 
 
 def query_run_values(run_id: str) -> dict[str, Any]:
-    """Query parameter and metric values from one run's named graph."""
+    """Query parameter and metric values from one run's named graph (kept on
+    disk: a published run does not change)."""
+    found = cache.get("run-values", run_id)
+    if found is not cache.MISSING:
+        return found
+    result = _query_run_values(run_id)
+    cache.put("run-values", run_id, result)
+    return result
+
+
+def _query_run_values(run_id: str) -> dict[str, Any]:
     run = next((item for item in load_runs() if item.get("run_id") == run_id), None)
     if run is None:
         raise RunNotFoundError(f"Published run not found: {run_id}")
@@ -286,7 +304,16 @@ def load_run_metadata(run_id: str) -> dict[str, Any]:
 
 
 def load_tool_parameters(run_id: str) -> list[dict[str, str | None]]:
-    """Load tool inputs from the published run's named graph."""
+    """Load tool inputs from the published run's named graph (kept on disk)."""
+    found = cache.get("tool-parameters", run_id)
+    if found is not cache.MISSING:
+        return found
+    result = _load_tool_parameters(run_id)
+    cache.put("tool-parameters", run_id, result)
+    return result
+
+
+def _load_tool_parameters(run_id: str) -> list[dict[str, str | None]]:
     run = next((item for item in load_runs() if item.get("run_id") == run_id), None)
     if run is None:
         raise RunNotFoundError(f"Published run not found: {run_id}")
@@ -502,6 +529,11 @@ def collect_platform_metadata(directory: Path) -> dict[str, Any]:
 
 @lru_cache(maxsize=64)
 def _run_platform_metadata(run_id: str) -> dict[str, Any]:
+    """A run's platform metadata, kept on disk: its RO-Crate does not change."""
+    return cache.stored("platform-metadata", run_id, lambda: _download_run_platform_metadata(run_id))
+
+
+def _download_run_platform_metadata(run_id: str) -> dict[str, Any]:
     username = os.getenv("ROHUB_USERNAME")
     password = os.getenv("ROHUB_PASSWORD")
     if not username or not password:
@@ -520,9 +552,36 @@ def _run_platform_metadata(run_id: str) -> dict[str, Any]:
                 path=directory,
                 use_production_rohub=True,
             )
-            return collect_platform_metadata(Path(directory))
+            metadata = collect_platform_metadata(Path(directory))
+            geometry.keep_from_crate(run_id, Path(directory), metadata)
+            return metadata
     except Exception as error:
         raise UpstreamError(f"Could not load the RO-Crate of run {identifier}") from error
+
+
+_crates_read_again: set[str] = set()
+
+
+def load_geometry(benchmark_url: str) -> tuple[bytes, str] | None:
+    """The geometry picture of a benchmark: the copy in the RO-Crate of its
+    newest result with metadata, else (older metadata) the original from
+    Wikimedia Commons or GitHub, downloaded once by the server."""
+    found = load_benchmark_platform_metadata(benchmark_url)
+    run_id = found.get("run_id")
+    part = ((found.get("benchmark") or {}).get("benchmark")) or {}
+    if run_id and geometry.figure_name(part):
+        picture = geometry.from_crate(run_id)
+        if picture is None and run_id not in _crates_read_again:
+            # read before the dashboard kept pictures: read the crate once more
+            _crates_read_again.add(run_id)
+            try:
+                _download_run_platform_metadata(run_id)
+            except UpstreamError:
+                pass
+            picture = geometry.from_crate(run_id)
+        if picture:
+            return picture
+    return geometry.from_url(part.get("geometry_image"))
 
 
 def load_platform_metadata(run_id: str) -> dict[str, Any]:

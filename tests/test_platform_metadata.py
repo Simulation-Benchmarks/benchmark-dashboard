@@ -90,3 +90,60 @@ def test_benchmark_platform_metadata_from_newest_run_with_metadata(monkeypatch: 
     assert result["run_id"] == "older-with"
     assert result["benchmark"]["benchmark"]["research_field"] == "Fluid mechanics"
     assert services.load_benchmark_platform_metadata("none")["benchmark"] == {}
+
+
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>'
+
+
+def test_geometry_picture_kept_from_the_crate_and_served(tmp_path: Path, monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from app import geometry
+    from app.main import app
+
+    monkeypatch.setenv("DASHBOARD_CACHE_DIR", str(tmp_path / "cache"))
+    crate = tmp_path / "crate"
+    crate.mkdir()
+    _crate(crate)
+    _file(crate / "metadata" / "rc_metadata.jsonld", {
+        "scope": "benchmark", "benchmark": {"title": "Rotating cylinders", "geometry_figure": "rc_geometry.svg",
+                                            "geometry_image_source": "wikimedia"}})
+    (crate / "metadata" / "rc_geometry.svg").write_bytes(SVG)
+    metadata = services.collect_platform_metadata(crate)
+    assert geometry.keep_from_crate(RUN, crate, metadata)
+    assert geometry.from_crate(RUN) == (SVG, "image/svg+xml")
+
+    monkeypatch.setattr(services, "load_benchmark_platform_metadata",
+                        lambda url: {"run_id": RUN, "benchmark": metadata["benchmark"]})
+    response = TestClient(app).get("/api/benchmark-geometry", params={"benchmark_url": "https://w3id.org/ro-id/b"})
+    assert response.status_code == 200 and response.content == SVG
+    assert response.headers["content-type"].startswith("image/svg+xml")
+    assert "default-src 'none'" in response.headers["content-security-policy"]
+    assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_geometry_only_pictures_and_only_from_allowed_hosts(tmp_path: Path, monkeypatch) -> None:
+    from app import geometry
+
+    monkeypatch.setenv("DASHBOARD_CACHE_DIR", str(tmp_path / "cache"))
+    crate = tmp_path / "crate"
+    (crate / "metadata").mkdir(parents=True)
+    (crate / "metadata" / "rc_geometry.svg").write_bytes(b"<html><script>alert(1)</script></html>")
+    assert not geometry.keep_from_crate(RUN, crate, {"benchmark": {"benchmark": {"geometry_figure": "rc_geometry.svg"}}})
+    assert not geometry.keep_from_crate(RUN, crate, {"benchmark": {"benchmark": {"geometry_figure": "‹Geometry picture›"}}})
+    assert geometry.allowed("https://upload.wikimedia.org/wikipedia/commons/a/ab/x.svg")
+    assert not geometry.allowed("http://upload.wikimedia.org/x.svg")
+    assert not geometry.allowed("https://169.254.169.254/latest/meta-data")
+    assert not geometry.allowed("https://example.org/x.png")
+    assert geometry.from_url("https://example.org/x.png") is None
+
+
+def test_no_geometry_picture_is_a_404(tmp_path: Path, monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    monkeypatch.setenv("DASHBOARD_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(services, "load_benchmark_platform_metadata",
+                        lambda url: {"run_id": RUN, "benchmark": {"benchmark": {"title": "x"}}})
+    assert TestClient(app).get("/api/benchmark-geometry", params={"benchmark_url": "u"}).status_code == 404

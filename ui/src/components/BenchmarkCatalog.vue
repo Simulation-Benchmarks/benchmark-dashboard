@@ -14,8 +14,10 @@ import {
 import { repositoryUrl } from '../lib/formatters';
 import type { Benchmark, BenchmarkMetadata, Run } from '../lib/models';
 import { api } from '../lib/api';
+import { texText } from '../lib/math';
 import { isEmpty, rows, show, text, type PlatformValue } from '../lib/platform';
-import { href, navigate } from '../lib/router';
+import GeometryFigure from './GeometryFigure.vue';
+import { href, navigate, type CompareTab } from '../lib/router';
 import { softwareStyles } from '../lib/softwareStyle';
 
 const props = defineProps<{
@@ -103,6 +105,17 @@ const meta = (benchmark: Benchmark) => metadata.value.get(benchmark.benchmark_ur
 const software = (benchmark: Benchmark) => benchmarkSoftware(props.runs, benchmark.benchmark_url);
 const styles = (benchmark: Benchmark) =>
   softwareStyles(props.runs.filter((run) => run.benchmark_url === benchmark.benchmark_url));
+// The newest result of each software, compared, at one page of the comparison.
+function compareHref(benchmark: Benchmark, tab: CompareTab, focus?: string): string | undefined {
+  const newest = new Map<string, Run>();
+  for (const run of props.runs.filter((item) => item.benchmark_url === benchmark.benchmark_url)) {
+    const key = run.software_name || run.software_url || '';
+    const seen = newest.get(key);
+    if (!seen || (run.datePublished || '') > (seen.datePublished || '')) newest.set(key, run);
+  }
+  const runIds = [...newest.values()].map((run) => run.run_id);
+  return runIds.length ? href({ name: 'compare', runIds, tab, focus }) : undefined;
+}
 const openHref = (benchmark: Benchmark) =>
   href({ name: 'benchmark', benchmarkUrl: benchmark.benchmark_url });
 // A click anywhere in a row opens or closes its preview; links in it still work.
@@ -262,10 +275,16 @@ const repoLabel = (url: string | null) =>
               <td colspan="6">
                 <div class="xp">
                   <figure class="xp-geo">
-                    <div class="xp-geo-box" role="img" aria-label="Geometry">
-                      <i class="pi pi-image" aria-hidden="true"></i>
-                      <span>Geometry</span>
-                    </div>
+                    <GeometryFigure
+                      :part="part(latest(group))"
+                      :benchmark-url="latest(group).benchmark_url"
+                      :caption="
+                        isEmpty(part(latest(group)).geometry_caption)
+                          ? ''
+                          : text(part(latest(group)).geometry_caption)
+                      "
+                      box-class="xp-geo-box"
+                    />
                   </figure>
                   <div class="xp-info">
                     <p class="xp-desc">{{ latest(group).description || '–' }}</p>
@@ -295,27 +314,49 @@ const repoLabel = (url: string | null) =>
                           <span v-if="!software(latest(group)).length" class="muted">–</span>
                         </dd>
                       </div>
-                      <div class="xp-fld f-ref">
-                        <dt><i class="pi pi-bullseye" aria-hidden="true"></i>Reference</dt>
-                        <dd>{{ platformField(latest(group), 'reference_solution') }}</dd>
+                      <div class="xp-fld f-ref xp-go">
+                        <dt>
+                          <a
+                            class="xp-stretch"
+                            :href="compareHref(latest(group), 'reference')"
+                            title="The reference solution, in a comparison of the newest results"
+                            ><i class="pi pi-bullseye" aria-hidden="true"></i>Reference</a
+                          >
+                        </dt>
+                        <dd
+                          v-html="texText(platformField(latest(group), 'reference_solution'))"
+                        ></dd>
                       </div>
-                      <div class="xp-fld f-cfg">
-                        <dt><i class="pi pi-th-large" aria-hidden="true"></i>Configurations</dt>
+                      <div class="xp-fld f-cfg xp-go">
+                        <dt>
+                          <a
+                            class="xp-stretch"
+                            :href="compareHref(latest(group), 'values', 'configurations')"
+                            title="The parameter columns that make up each configuration, in All values"
+                            ><i class="pi pi-th-large" aria-hidden="true"></i>Configurations</a
+                          >
+                        </dt>
                         <dd class="mono">{{ configurations(latest(group)) }}</dd>
                       </div>
                       <div class="xp-fld f-par">
                         <dt>
-                          <i class="pi pi-sliders-h" aria-hidden="true"></i>Parameters
+                          <a
+                            class="xp-dt-link"
+                            :href="compareHref(latest(group), 'values', 'parameters')"
+                            title="All parameter columns, in All values"
+                            ><i class="pi pi-sliders-h" aria-hidden="true"></i>Parameters</a
+                          >
                           <span v-if="variables(latest(group), 'parameters').length" class="n">{{
                             variables(latest(group), 'parameters').length
                           }}</span>
                         </dt>
                         <dd class="xp-codes">
-                          <code
+                          <a
                             v-for="item in variables(latest(group), 'parameters')"
                             :key="item.name"
-                            :title="item.unit ? `Unit: ${item.unit}` : undefined"
-                            >{{ item.name }}</code
+                            :href="compareHref(latest(group), 'values', `column:${item.name}`)"
+                            :title="`${item.name}${item.unit ? ` (${item.unit})` : ''}: its column in All values`"
+                            ><code>{{ item.name }}</code></a
                           >
                           <span v-if="!variables(latest(group), 'parameters').length">{{
                             metaState(latest(group))
@@ -324,17 +365,23 @@ const repoLabel = (url: string | null) =>
                       </div>
                       <div class="xp-fld f-met">
                         <dt>
-                          <i class="pi pi-chart-bar" aria-hidden="true"></i>Metrics
+                          <a
+                            class="xp-dt-link"
+                            :href="compareHref(latest(group), 'values', 'metrics')"
+                            title="All metric columns, in All values"
+                            ><i class="pi pi-chart-bar" aria-hidden="true"></i>Metrics</a
+                          >
                           <span v-if="variables(latest(group), 'metrics').length" class="n">{{
                             variables(latest(group), 'metrics').length
                           }}</span>
                         </dt>
                         <dd class="xp-codes">
-                          <code
+                          <a
                             v-for="item in variables(latest(group), 'metrics')"
                             :key="item.name"
-                            :title="item.unit ? `Unit: ${item.unit}` : undefined"
-                            >{{ item.name }}</code
+                            :href="compareHref(latest(group), 'values', `column:${item.name}`)"
+                            :title="`${item.name}${item.unit ? ` (${item.unit})` : ''}: its column in All values`"
+                            ><code>{{ item.name }}</code></a
                           >
                           <span v-if="!variables(latest(group), 'metrics').length">{{
                             metaState(latest(group))

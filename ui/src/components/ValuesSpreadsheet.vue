@@ -21,7 +21,13 @@ import '@univerjs/preset-sheets-core/lib/index.css';
 import '@univerjs/preset-sheets-filter/lib/index.css';
 import '@univerjs/preset-sheets-sort/lib/index.css';
 
-const props = defineProps<{ data: RunAnalysisData; styles?: Map<string, SoftwareStyle> }>();
+const props = defineProps<{
+  data: RunAnalysisData;
+  styles?: Map<string, SoftwareStyle>;
+  // Columns to highlight: parameters, metrics, configurations (the parameter columns that
+  // make up a configuration) or column:<key>.
+  focus?: string;
+}>();
 const emit = defineEmits<{ change: [snapshot: SheetSnapshot] }>();
 const container = ref<HTMLElement | null>(null);
 const error = ref('');
@@ -140,11 +146,39 @@ function styleBody(): void {
     const range = target.getRange(1, index, sourceRowCount, 1);
     const kind = kinds.get(column.key);
     if (kind === 'parameter')
-      range.setBackgroundColor(cell.parameterBg).setFontColor(cell.parameter);
-    else if (kind === 'metric') range.setBackgroundColor(cell.metricBg).setFontColor(cell.metric);
+      range
+        .setBackgroundColor(cell.parameterBg)
+        .setFontColor(cell.parameter)
+        .setFontWeight('normal');
+    else if (kind === 'metric')
+      range.setBackgroundColor(cell.metricBg).setFontColor(cell.metric).setFontWeight('normal');
     else if (column.key === '__software_version' || column.key === '__run_id')
       range.setFontColor(cell.muted).setHorizontalAlignment('left');
   });
+  // Highlighted columns, e.g. after selecting Parameters or one metric in a benchmark's preview.
+  const focus = props.focus || '';
+  const focused = sourceColumns
+    .map((column, index) => ({ column, index, kind: kinds.get(column.key) }))
+    .filter(({ column, kind }) =>
+      focus === 'parameters' || focus === 'configurations'
+        ? kind === 'parameter'
+        : focus === 'metrics'
+          ? kind === 'metric'
+          : focus.startsWith('column:') && column.key === focus.slice(7),
+    );
+  focused.forEach(({ index }) =>
+    target
+      .getRange(1, index, sourceRowCount, 1)
+      .setBackgroundColor('#fff1c2')
+      .setFontWeight('bold'),
+  );
+  if (focused.length) {
+    try {
+      target.getRange(0, focused[0].index, sourceRowCount + 1, 1).activate();
+    } catch {
+      // Selecting is a convenience; the colour already marks the columns.
+    }
+  }
   const softwareIndex = sourceColumns.findIndex((column) => column.key === '__software');
   props.data.rows.forEach((row, rowIndex) => {
     const color = props.styles?.get(String(row.__software ?? ''))?.color;
@@ -349,6 +383,11 @@ function presentHeaders(attempt = 0): void {
     if (attempt < 10) headerTimer = window.setTimeout(() => presentHeaders(attempt + 1), 100);
   }
 }
+
+watch(
+  () => props.focus,
+  () => styleBody(),
+);
 
 watch(dark, (enabled) => {
   api?.toggleDarkMode(enabled);

@@ -44,6 +44,7 @@
   font-weight: 700;
   color: #fff;
   background: var(--c);
+  border: 1px solid var(--c); /* a button's default 3D border looked like a shadow */
 }
 .app-dark .bench-tags .vv {
   color: #17191d;
@@ -92,7 +93,13 @@
 }
 .bench-tags button:hover {
   filter: brightness(0.95);
+}
+.bench-tags button.tag:hover {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--c, var(--t1)) 30%, transparent);
+}
+.bench-tags .vv,
+.help-tags .vv {
+  box-shadow: none;
 }
 .bench-tags button:focus-visible {
   outline: 2px solid var(--accent);
@@ -314,4 +321,91 @@
   width: 170px;
   text-align: center;
   font-size: 13.5px;
+}
+
+/* Preview cards that lead into the comparison */
+.xp-fld.xp-go {
+  position: relative;
+}
+/* the link covers the whole card, so the card is clickable while dt/dd stay in the dl */
+.xp-stretch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+.xp-stretch::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.xp-fld.xp-go:hover,
+.xp-fld:has(.xp-dt-link:hover) {
+  border-color: var(--fc);
+  box-shadow: 0 0 0 1px var(--fc);
+}
+/* arrow after the title */
+.xp-fld.xp-go dt::after {
+  content: '→';
+  margin-left: auto;
+  font-weight: 600;
+}
+.xp-dt-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+.xp-dt-link:hover {
+  text-decoration: underline;
+}
+.xp-codes a {
+  text-decoration: none;
+}
+.xp-codes a:hover code {
+  border-color: var(--fc);
+  background: color-mix(in srgb, var(--fc) 16%, var(--surface));
+}
+
+/* The geometry picture (Wikimedia Commons) and its credit line */
+.geo-fig {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.geo-img {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+}
+.geo-img img {
+  /* the whole picture, scaled to the box: tall or wide, never cropped */
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+.xp-geo-box.geo-img {
+  border-style: solid;
+  padding: 6px;
+}
+.geo-credit {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.geo-credit a {
+  color: inherit;
+  text-decoration: underline;
 }

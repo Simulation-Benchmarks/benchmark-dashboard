@@ -122,26 +122,74 @@ export interface BenchmarkPlatform {
 export type TagKind = 'vv-ver' | 'vv-val' | 'field' | 'model' | 'regime' | 'dim' | 'study';
 export interface Tag {
   kind: TagKind;
+  /** shown on the tag: short */
   label: string;
+  /** the whole text from the metadata (hover, the user guide) */
+  full: string;
 }
 
+/** A list field's items; a text is split at commas, but not inside brackets. */
 function items(value: PlatformValue): string[] {
   if (isEmpty(value)) return [];
-  const list = Array.isArray(value) ? value : String(value).split(',');
-  return list.map((item) => text(item).trim()).filter((item) => item && !isPlaceholder(item));
+  let list: unknown[];
+  if (Array.isArray(value)) list = value;
+  else {
+    list = [];
+    let depth = 0;
+    let current = '';
+    for (const ch of String(text(value))) {
+      if ('([{'.includes(ch)) depth += 1;
+      if (')]}'.includes(ch)) depth = Math.max(0, depth - 1);
+      if (ch === ',' && depth === 0) {
+        list.push(current);
+        current = '';
+      } else current += ch;
+    }
+    list.push(current);
+  }
+  return list
+    .map((item) => text(item as PlatformValue).trim())
+    .filter((item) => item && !isPlaceholder(item));
 }
 
 function capitalise(value: string): string {
   return value.charAt(0).toLocaleUpperCase() + value.slice(1);
 }
 
-/** The benchmark's tags, as in the mockup; fields without a value give no tag. */
+const TAG_MAX = 30;
+/** A tag's short form: without what is in brackets and a trailing "equation(s)",
+ * cut at a word if still long. */
+export function shortTag(full: string): string {
+  let label = full
+    .replace(/\s*[([][^)\]]*[)\]]?/g, '')
+    .replace(/\s+equations?$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!label) label = full.trim();
+  if (label.length <= TAG_MAX) return label;
+  const words = label.split(' ');
+  let out = '';
+  for (const word of words) {
+    if ((out ? out.length + 1 : 0) + word.length > TAG_MAX - 1) break;
+    out = out ? `${out} ${word}` : word;
+  }
+  return `${out || label.slice(0, TAG_MAX - 1)}…`;
+}
+
+/** The benchmark's tags, as in the mockup; fields without a value give no tag,
+ * the same tag twice is shown once. */
 export function benchmarkTags(part: Record<string, PlatformValue> | undefined): Tag[] {
   if (!part) return [];
   const tags: Tag[] = [];
-  for (const vv of items(part.vv_type)) {
-    tags.push({ kind: /valid/i.test(vv) ? 'vv-val' : 'vv-ver', label: capitalise(vv) });
-  }
+  const seen = new Set<string>();
+  const add = (kind: TagKind, full: string) => {
+    const label = capitalise(shortTag(full));
+    const key = label.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    tags.push({ kind, label, full: capitalise(full) });
+  };
+  for (const vv of items(part.vv_type)) add(/valid/i.test(vv) ? 'vv-val' : 'vv-ver', vv);
   const groups: [TagKind, string][] = [
     ['model', 'governing_equations'],
     ['regime', 'regime'],
@@ -149,7 +197,7 @@ export function benchmarkTags(part: Record<string, PlatformValue> | undefined): 
     ['study', 'study_type'],
   ];
   for (const [kind, key] of groups) {
-    for (const label of items(part[key])) tags.push({ kind, label: capitalise(label) });
+    for (const full of items(part[key])) add(kind, full);
   }
   return tags;
 }
@@ -207,3 +255,101 @@ export const TAG_KINDS: { kind: string; label: string; field: string; about: str
   },
 ];
 export const tagGroup = (kind: string) => (kind.startsWith('vv') ? 'vv' : kind);
+
+/** A web address from the metadata, only if it is http(s) (never javascript: or data:). */
+export function safeUrl(value: PlatformValue): string {
+  if (isEmpty(value)) return '';
+  const url = text(value).trim();
+  return /^https?:\/\//i.test(url) ? url : '';
+}
+
+/** The geometry picture's credit, as the metadata gives it (the picture itself comes from the RO-Crate). */
+export interface GeometryImage {
+  source: 'repository' | 'paper' | 'drawing' | 'wikimedia' | '';
+  credit: string;
+  page: string;
+  author: string;
+  license: string;
+  licenseUrl: string;
+  article: string;
+}
+const filled = (value: PlatformValue) => (isEmpty(value) ? '' : text(value));
+export function geometryImage(part: Record<string, PlatformValue>): GeometryImage | null {
+  if (isEmpty(part.geometry_figure) && !safeUrl(part.geometry_image)) return null;
+  const source = filled(part.geometry_image_source);
+  return {
+    source:
+      source === 'repository' ||
+      source === 'paper' ||
+      source === 'drawing' ||
+      source === 'wikimedia'
+        ? source
+        : '',
+    credit: filled(part.geometry_image_credit),
+    page: safeUrl(part.geometry_image_page),
+    author: filled(part.geometry_image_author),
+    license: filled(part.geometry_image_license),
+    licenseUrl: safeUrl(part.geometry_image_license_url),
+    article: source === 'wikimedia' ? safeUrl(part.wikipedia_article) : '',
+  };
+}
+
+/** The reference page's title, from the kind of reference the metadata names. */
+export function referenceTitle(part: Record<string, PlatformValue> | null | undefined): string {
+  const kind = part ? text(part.reference_type).toLowerCase() : '';
+  return (
+    {
+      exact: 'Exact solution',
+      manufactured: 'Manufactured solution',
+      numerical: 'Reference solution',
+      experimental: 'Experimental data',
+    }[kind] ?? 'Reference solution'
+  );
+}
+
+/** A curve of the reference solution along one coordinate, as benchmantic evaluated it. */
+export interface ProfileCurve {
+  label: string;
+  unit: string;
+  style: 'solid' | 'dashed';
+  values: number[];
+}
+export interface Profiles {
+  x: { symbol: string; label: string; unit: string; values: number[] };
+  curves: ProfileCurve[];
+}
+
+/** benchmark.reference_profiles with its points, or null when it has none (yet). */
+export function profilesOf(value: PlatformValue): Profiles | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const x = v.x as Record<string, unknown> | undefined;
+  const xs = x?.values;
+  if (!x || !Array.isArray(xs) || xs.length < 2 || !Array.isArray(v.curves)) return null;
+  const curves = (v.curves as Record<string, unknown>[])
+    .filter((c) => Array.isArray(c?.values) && (c.values as unknown[]).length === xs.length)
+    .map((c) => ({
+      label: String(c.label ?? ''),
+      unit: String(c.unit ?? ''),
+      style: c.style === 'dashed' ? ('dashed' as const) : ('solid' as const),
+      values: (c.values as unknown[]).map(Number),
+    }));
+  if (!curves.length) return null;
+  return {
+    x: {
+      symbol: String(x.symbol ?? ''),
+      label: String(x.label ?? x.symbol ?? ''),
+      unit: String(x.unit ?? ''),
+      values: xs.map(Number),
+    },
+    curves,
+  };
+}
+
+/** m^2/s^2 -> m²/s², s^-1 -> s⁻¹ */
+export function prettyUnit(unitText: string): string {
+  const sup: Record<string, string> = { '-': '⁻', '1': '¹', '2': '²', '3': '³', '4': '⁴' };
+  return unitText.replace(/\^\{?(-?\d)\}?/g, (_, p: string) =>
+    [...p].map((ch) => sup[ch] ?? ch).join(''),
+  );
+}

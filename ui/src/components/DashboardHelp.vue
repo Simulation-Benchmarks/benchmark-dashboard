@@ -10,6 +10,7 @@ import {
   benchmarkTags,
   isEmpty,
   rows as tableRows,
+  safeUrl,
   tagGroup,
   text,
 } from '../lib/platform';
@@ -20,7 +21,10 @@ const props = defineProps<{ benchmarks?: Benchmark[] }>();
 // benchmarks that use it. Meanings come from the metadata too; none yet.
 interface TagRow {
   label: string;
+  full: string;
   meaning: string;
+  term: string;
+  vocabulary: string;
   link: string;
   usedIn: string[];
 }
@@ -35,23 +39,30 @@ async function loadTags(): Promise<void> {
     if (result.status !== 'fulfilled') return;
     const part = result.value.benchmark?.benchmark || {};
     const title = list[index].benchmark_title.replace(/\s*\(version [^)]*\)$/, '');
-    const found = benchmarkTags(part).map((tag) => [tagGroup(tag.kind), tag.label]);
+    const found = benchmarkTags(part).map((tag) => [tagGroup(tag.kind), tag.label, tag.full]);
     const meanings = new Map(
       tableRows(part.tag_meanings).map((row) => [
         text(row.tag).toLowerCase(),
         {
           meaning: isEmpty(row.meaning) ? '–' : text(row.meaning),
-          link: isEmpty(row.link) ? '' : text(row.link),
+          term: isEmpty(row.term) ? '' : text(row.term),
+          vocabulary: isEmpty(row.vocabulary) ? '' : text(row.vocabulary),
+          link: safeUrl(row.link),
         },
       ]),
     );
-    if (!isEmpty(part.research_field)) found.push(['field', text(part.research_field)]);
-    for (const [kind, label] of found) {
+    if (!isEmpty(part.research_field)) {
+      found.push(['field', text(part.research_field), text(part.research_field)]);
+    }
+    for (const [kind, label, full] of found) {
       const rows = byKind.get(kind) || new Map<string, TagRow>();
-      const known = meanings.get(label.toLowerCase());
+      const known = meanings.get(full.toLowerCase()) || meanings.get(label.toLowerCase());
       const row = rows.get(label) || {
         label,
+        full,
         meaning: known?.meaning || '–',
+        term: known?.term || '',
+        vocabulary: known?.vocabulary || '',
         link: known?.link || '',
         usedIn: [],
       };
@@ -370,7 +381,11 @@ onBeforeUnmount(() => {
       <h3>Tags</h3>
       <p>
         Tags under a benchmark's name describe the problem; select one to come here. They come from
-        the benchmark's metadata in its results' RO-Crates on RoHub.
+        the benchmark's metadata in its results' RO-Crates on RoHub. Each is linked to the matching
+        term of a controlled vocabulary in the
+        <a href="https://terminology.tib.eu" target="_blank" rel="noopener noreferrer"
+          >TIB Terminology Service</a
+        >, where there is one.
       </p>
       <div class="help-tags-wrap">
         <table class="help-tags">
@@ -378,6 +393,7 @@ onBeforeUnmount(() => {
             <tr>
               <th>Tag</th>
               <th>Meaning</th>
+              <th>Vocabulary term</th>
               <th>Used in</th>
             </tr>
           </thead>
@@ -387,7 +403,7 @@ onBeforeUnmount(() => {
               class="tg-cat"
               :class="{ on: tagFocus === tagSlug(kind.kind) }"
             >
-              <th colspan="3">
+              <th colspan="4">
                 {{ kind.label }} <span class="tg-about">{{ kind.about }}</span>
               </th>
             </tr>
@@ -399,18 +415,31 @@ onBeforeUnmount(() => {
                 :class="{ on: tagFocus === tagSlug(`${kind.kind}:${row.label}`) }"
               >
                 <td>
-                  <span :class="tagClass(kind.kind, row.label)">{{ row.label }}</span>
-                </td>
-                <td>
-                  {{ row.meaning }}
-                  <a v-if="row.link" :href="row.link" target="_blank" rel="noopener noreferrer"
-                    >Terminology</a
+                  <span
+                    :class="tagClass(kind.kind, row.label)"
+                    :title="row.full !== row.label ? row.full : undefined"
+                    >{{ row.label }}</span
                   >
+                  <span v-if="row.full !== row.label" class="tg-full">{{ row.full }}</span>
+                </td>
+                <td>{{ row.meaning }}</td>
+                <td class="tg-term">
+                  <a
+                    v-if="row.link"
+                    :href="row.link"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    :title="`Open “${row.term || row.label}” in the TIB Terminology Service`"
+                    >{{ row.term || row.label
+                    }}<i class="pi pi-external-link" aria-hidden="true"></i></a
+                  ><span v-else>–</span>
+                  <span v-if="row.link && row.vocabulary" class="tg-voc">{{ row.vocabulary }}</span>
                 </td>
                 <td>{{ row.usedIn.join(', ') }}</td>
               </tr>
             </template>
             <tr v-else>
+              <td>–</td>
               <td>–</td>
               <td>–</td>
               <td>–</td>

@@ -5,7 +5,7 @@ export type Route =
   | { name: 'about' }
   | { name: 'benchmarks'; query: string }
   | { name: 'benchmark'; benchmarkUrl: string }
-  | { name: 'compare'; runIds: string[]; tab?: CompareTab };
+  | { name: 'compare'; runIds: string[]; tab?: CompareTab; focus?: string };
 
 /** The comparison's pages: three groups, each with its own pages, as in the mockup. */
 export type DetailsSection =
@@ -69,6 +69,7 @@ function parse(hash: string): Route {
           TABS.find((tab) => tab === params.get('tab')) ||
           OLD_TABS[params.get('tab') || ''] ||
           'setup',
+        focus: params.get('focus') || undefined,
       };
   }
   return { name: 'home' };
@@ -88,6 +89,7 @@ export function href(route: Route): string {
   if (route.name === 'compare') {
     route.runIds.forEach((id) => params.append('run', id));
     if (route.tab && route.tab !== 'setup') params.set('tab', route.tab);
+    if (route.focus) params.set('focus', route.focus);
     return `#/compare?${params}`;
   }
   return '#/';
