@@ -1,16 +1,12 @@
-name: Dashboard page
 
+name: Dashboard page
+ 
 # Runs demo/make_demo.py: the dashboard with the results published on RoHub in
-# one page, put on the branch gh-pages, which GitHub Pages shows. Needs the
-# secrets ROHUB_PROD_USERNAME and ROHUB_PROD_PASSWORD, as in the benchmark
-# repositories. "schedule" and "workflow_dispatch" start working once this file
-# is on the default branch.
-on:
-  push:
-    branches: [main, platform-ui]
-  workflow_dispatch:
-  schedule:
-    - cron: "23 4 * * *"
+# one page, put on the branch gh-pages, which GitHub Pages shows. Started by
+# hand: Actions > Dashboard page > Run workflow, with a branch that has the
+# folder demo/. GitHub shows that button only when this file is also on the
+# default branch. Needs the secrets ROHUB_PROD_USERNAME and ROHUB_PROD_PASSWORD.
+on: workflow_dispatch
 
 permissions:
   contents: write
