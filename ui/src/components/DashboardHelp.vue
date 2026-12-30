@@ -149,7 +149,7 @@ const steps: TourStep[] = [
     selector: '.toolbar .search',
     title: 'Find results',
     description:
-      'Search by software, version or date. Turn off Latest releases only to include results from other branches.',
+      'Search by software, version or date. Turn on Main branch only to hide results from other branches.',
   },
   {
     selector: '.compare-trigger',
@@ -334,9 +334,9 @@ onBeforeUnmount(() => {
         <article class="help-card">
           <h4>3. Choose results</h4>
           <p>
-            On a benchmark's page, results are grouped by software, each in its own colour. Turn off
-            Latest releases only to include other branches. Select two or more and choose Compare,
-            or open a single result.
+            On a benchmark's page, results are grouped by software, each in its own colour. Turn on
+            Main branch only to hide results from other branches. Select two or more and choose
+            Compare, or open a single result.
           </p>
         </article>
         <article class="help-card">

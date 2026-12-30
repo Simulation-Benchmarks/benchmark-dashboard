@@ -27,7 +27,7 @@ const props = defineProps<{
   styles?: Map<string, SoftwareStyle>;
 }>();
 const emit = defineEmits<{ analyze: [runs: Run[]]; refresh: [] }>();
-const mainBranchOnly = ref(true);
+const mainBranchOnly = ref(false);
 const search = ref('');
 const selectedRuns = ref<RunRow[]>([]);
 const toolParametersDialog = ref<InstanceType<typeof ToolParametersDialog> | null>(null);
@@ -78,9 +78,12 @@ function openRun(event: { data: RunRow; originalEvent: Event }): void {
           placeholder="Software, version or date…"
           aria-label="Search results by software, version or date"
       /></span>
-      <label class="release-filter">
-        <ToggleSwitch v-model="mainBranchOnly" aria-label="Latest releases only" />
-        <span>Latest releases only</span>
+      <label
+        class="release-filter"
+        title="Hide results computed from other branches of the benchmark repository"
+      >
+        <ToggleSwitch v-model="mainBranchOnly" aria-label="Main branch only" />
+        <span>Main branch only</span>
       </label>
       <span class="compare-trigger"
         ><Button

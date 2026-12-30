@@ -105,6 +105,7 @@ export const SOFTWARE_FIELDS: [key: string, label: string][] = [
   ['discretization', 'Numerical method'],
   ['element_family', 'Element family / scheme'],
   ['cell_type', 'Cell type'],
+  ['configurations_run', 'Configurations run'],
   ['solver', 'Solver'],
   ['environment', 'Environment'],
   ['container', 'Container image'],
