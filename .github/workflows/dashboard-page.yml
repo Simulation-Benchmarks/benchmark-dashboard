@@ -1,0 +1,63 @@
+name: Dashboard page
+
+# Runs demo/make_demo.py: the dashboard with the results published on RoHub in
+# one page, put on the branch gh-pages, which GitHub Pages shows. Needs the
+# secrets ROHUB_PROD_USERNAME and ROHUB_PROD_PASSWORD, as in the benchmark
+# repositories. "schedule" and "workflow_dispatch" start working once this file
+# is on the default branch.
+on:
+  push:
+    branches: [main, platform-ui]
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dashboard-page
+
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      # Published results never change: download each only once.
+      - uses: actions/cache@v4
+        with:
+          path: .cache
+          key: rohub-${{ github.run_id }}
+          restore-keys: rohub-
+      - run: pip install -r requirements.txt
+      - run: npm --prefix ui ci
+      - name: Build the page
+        env:
+          ROHUB_USERNAME: ${{ secrets.ROHUB_PROD_USERNAME }}
+          ROHUB_PASSWORD: ${{ secrets.ROHUB_PROD_PASSWORD }}
+        run: |
+          if [ -z "$ROHUB_USERNAME" ] || [ -z "$ROHUB_PASSWORD" ]; then
+            echo "::error::Add the repository secrets ROHUB_PROD_USERNAME and ROHUB_PROD_PASSWORD."
+            exit 1
+          fi
+          mkdir -p site
+          python demo/make_demo.py --output site/index.html
+      - name: Publish on gh-pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd site
+          touch .nojekyll
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Dashboard page"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
