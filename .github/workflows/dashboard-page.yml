@@ -2,15 +2,15 @@ name: Dashboard page
 
 # Runs demo/make_demo.py: the dashboard with the results published on RoHub in
 # one page, put on the branch gh-pages, which GitHub Pages shows. Started by
-# hand only, by pushing to the branch demo-page:
-#   git push --force origin platform-ui:demo-page
-# or with Actions > Dashboard page > Run workflow; GitHub shows that button only
-# when this file is also on the default branch.
+# hand only: a push to platform-ui whose last commit message contains [page],
+#   git commit --allow-empty -m "Update the page [page]" && git push
+# or Actions > Dashboard page > Run workflow; GitHub shows that button only when
+# this file is also on the default branch.
 # Needs the secrets ROHUB_PROD_USERNAME and ROHUB_PROD_PASSWORD.
 on:
   workflow_dispatch:
   push:
-    branches: [demo-page]
+    branches: [platform-ui]
 
 permissions:
   contents: write
@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   page:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[page]')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
